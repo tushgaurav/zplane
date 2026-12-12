@@ -184,6 +184,8 @@ try {
   await sw('Travel').click()
   await btn('View Options').click()
   await btn('Top View').click()
+  // Wait for the view reset so the previous front-view zoom can't satisfy the focus check.
+  await page.waitForFunction(() => document.querySelector('.percent').textContent === '100%')
   await page.keyboard.press('.')
   await page.waitForFunction(() => parseInt(document.querySelector('.percent').textContent) > 150)
   await shot('layer')
