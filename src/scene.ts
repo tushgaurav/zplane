@@ -2,11 +2,13 @@ import { buildPaths } from './geometry/toolpaths'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { layOnFace, placement, outside, type XYZ, type Part, type Project } from './project'
+import type { Theme } from './ThemePicker'
 import type { SliceResult } from './engine'
 
 export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'face'
 export type View = 'home' | 'top' | 'front' | 'right' | 'back' | 'left' | 'bottom'
 export type SceneState = {
+  theme: Theme
   project: Project
   selected: string | undefined
   tool: Tool
@@ -34,7 +36,24 @@ function texture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => 
   t.anisotropy = 8
   return t
 }
-function plate([width, depth]: XYZ, grid: boolean) {
+function readSceneColors() {
+  const css = getComputedStyle(document.documentElement)
+  const color = (name: string) => css.getPropertyValue('--' + name).trim()
+  return {
+    bed: color('bed'),
+    grid: color('bed-grid'),
+    major: color('bed-major'),
+    label: color('bed-label'),
+    side: color('bed-side'),
+    cubeTop: color('cube-top'),
+    cubeFront: color('cube-front'),
+    cubeSide: color('cube-side'),
+    cubeEdge: color('cube-edge'),
+    cubeLabel: color('cube-label'),
+    accent: color('accent'),
+  }
+}
+function plate([width, depth]: XYZ, grid: boolean, colors: ReturnType<typeof readSceneColors>) {
   const group = new T.Group(),
     shape = new T.Shape()
   const x = width / 2,
@@ -56,15 +75,15 @@ function plate([width, depth]: XYZ, grid: boolean) {
     bevelThickness: 0.25,
     bevelSegments: 2,
   })
-  const slab = new T.Mesh(side, new T.MeshStandardMaterial({ color: 0xbcc5d2, roughness: 0.6 }))
+  const slab = new T.Mesh(side, new T.MeshStandardMaterial({ color: colors.side, roughness: 0.6 }))
   slab.position.z = -2.1
   group.add(slab)
   const map = texture(2048, 2048, (c) => {
     c.scale(2048 / width, 2048 / depth)
-    c.fillStyle = '#f8faff'
+    c.fillStyle = colors.bed
     c.fillRect(0, 0, width, depth)
     c.lineWidth = 0.42
-    c.strokeStyle = '#9eacbf'
+    c.strokeStyle = colors.major
     c.strokeRect(0, 0, width, depth)
     if (grid) {
       c.save()
@@ -76,14 +95,14 @@ function plate([width, depth]: XYZ, grid: boolean) {
           const major = n % 50 === 0
           if (n % 10 === 0) {
             c.beginPath()
-            c.strokeStyle = major ? '#a6b6cc' : '#c7d3e3'
+            c.strokeStyle = major ? colors.major : colors.grid
             c.lineWidth = major ? 0.29 : 0.18
             c.moveTo(n, 0)
             c.lineTo(n, h)
             c.stroke()
           }
           c.beginPath()
-          c.strokeStyle = '#8c9db5'
+          c.strokeStyle = colors.label
           c.lineWidth = 0.24
           const tick = major ? 2.4 : n % 10 === 0 ? 1.5 : 0.75
           c.moveTo(n, 0)
@@ -96,7 +115,7 @@ function plate([width, depth]: XYZ, grid: boolean) {
             c.translate(n, 3.5)
             c.scale(1, -1)
             if (i) c.scale(1, -1)
-            c.fillStyle = '#72839d'
+            c.fillStyle = colors.label
             c.font = '600 3.6px Arial'
             c.textAlign = 'center'
             c.fillText(String(n), 0, 0)
@@ -109,7 +128,7 @@ function plate([width, depth]: XYZ, grid: boolean) {
     }
     c.save()
     c.translate(6, depth - 6)
-    c.fillStyle = '#8697af'
+    c.fillStyle = colors.label
     c.font = 'bold 6px Arial'
     c.fillText('ZPLANE', 0, 0)
     c.restore()
@@ -232,6 +251,7 @@ export class Workspace {
   private objects = new T.Group()
   private paths = new T.Group()
   private previewPaths?: ReturnType<typeof buildPaths>
+  private colors = readSceneColors()
   private state?: SceneState
   private observer: ResizeObserver
   private drag?: { p: Part; object: T.Object3D; start: T.Vector3; tool: Tool; updated?: Part }
@@ -374,11 +394,22 @@ export class Workspace {
     this.state = s
     const bed = p.settings.bed
     const resized = last?.project.settings.bed !== bed
-    if (resized || last?.grid !== s.grid) {
+    const themeChanged = last && last.theme !== s.theme
+    if (themeChanged) {
+      this.colors = readSceneColors()
+      this.objects.traverse((object) => {
+        if (object instanceof T.Box3Helper && object.material instanceof T.LineBasicMaterial) {
+          object.material.color.set(this.colors.accent)
+        }
+      })
+    }
+    if (resized || last?.grid !== s.grid || themeChanged) {
       discard(this.plate)
-      this.plate.add(plate(bed, s.grid))
-      this.resize()
-      if (resized) this.view('home')
+      this.plate.add(plate(bed, s.grid, this.colors))
+      if (resized) {
+        this.resize()
+        this.view('home')
+      }
     }
     if (
       resized ||
@@ -411,7 +442,7 @@ export class Workspace {
             new T.Vector3(part.x, part.y, z / 2 + 0.05),
             new T.Vector3(w + 2, h + 2, z + 0.1),
           )
-          const helper = new T.Box3Helper(box, new T.Color(0x5175ff))
+          const helper = new T.Box3Helper(box, new T.Color(this.colors.accent))
           Object.assign(helper.material, { transparent: true, opacity: 0.62 })
           group.add(helper)
         }
@@ -604,22 +635,22 @@ export class Workspace {
       c.closePath()
       c.fillStyle = color
       c.fill()
-      c.strokeStyle = '#99a5b8'
+      c.strokeStyle = this.colors.cubeEdge
       c.lineWidth = 1.3
       c.stroke()
       c.save()
       c.transform(right.x, -right.y, -up.x, up.y, 50 + 25 * normal.x, 50 - 25 * normal.y)
-      c.fillStyle = '#5f6d83'
+      c.fillStyle = this.colors.cubeLabel
       c.fillText(label.toUpperCase(), 0, 0, 43)
       c.restore()
     }
     const neg = (v: T.Vector3) => v.clone().negate()
-    face(z, x, y, 'top', '#ffffff')
-    face(neg(z), x, neg(y), 'bottom', '#e0e5ee')
-    face(neg(y), x, z, 'front', '#eff2f7')
-    face(y, neg(x), z, 'back', '#eff2f7')
-    face(x, y, z, 'right', '#dce2ec')
-    face(neg(x), neg(y), z, 'left', '#dce2ec')
+    face(z, x, y, 'top', this.colors.cubeTop)
+    face(neg(z), x, neg(y), 'bottom', this.colors.cubeSide)
+    face(neg(y), x, z, 'front', this.colors.cubeFront)
+    face(y, neg(x), z, 'back', this.colors.cubeFront)
+    face(x, y, z, 'right', this.colors.cubeSide)
+    face(neg(x), neg(y), z, 'left', this.colors.cubeSide)
   }
   dispose() {
     this.observer.disconnect()

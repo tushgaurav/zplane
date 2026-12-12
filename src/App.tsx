@@ -22,6 +22,7 @@ import {
   Mouse,
   Move,
   PackageOpen,
+  Palette,
   Pencil,
   Plus,
   Redo2,
@@ -64,6 +65,7 @@ import { pack, unpack } from './io/serialize'
 import { samples, type Sample } from './models'
 import { MenuItem, IconButton, Dialog, Row } from './controls'
 import { Inspector, PreviewInfo } from './Inspector'
+import { ThemePicker, useTheme } from './ThemePicker'
 import { Transform, Compare, tools } from './Tools'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
@@ -78,6 +80,7 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
 function App() {
+  const appearance = useTheme()
   const [p, setProject] = useState(demo)
   const [past, setPast] = useState<Project[]>([]),
     [future, setFuture] = useState<Project[]>([])
@@ -350,6 +353,7 @@ function App() {
     () =>
       view.current?.update({
         project: p,
+        theme: appearance.theme,
         selected,
         tool,
         grid,
@@ -359,7 +363,7 @@ function App() {
         paths,
         solo,
       }),
-    [p, selected, tool, grid, overhangs, show, layer, paths, solo],
+    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme],
   )
   useEffect(() => {
     restore()
@@ -437,6 +441,7 @@ function App() {
         e.preventDefault()
         return
       }
+      if (k === 't' && !e.altKey && !e.repeat) return menu('themes')
       if (k === '?') modal('Workspace Guide')
       if (k === 'f') home()
       if (k === '.') view.current?.focus()
@@ -494,7 +499,6 @@ function App() {
       />
       <header className="navbar">
         <div className="brand">
-          <img alt="" src="/mark.svg" />
           <span>zplane</span>
         </div>
         <i className="divider" />
@@ -571,6 +575,7 @@ function App() {
             <Upload />
             <span>Import</span>
           </button>
+          <ThemePicker {...appearance} open={popup === 'themes'} toggle={() => menu('themes')} />
           <IconButton
             label="Workspace Guide"
             shortcut="?"
@@ -937,6 +942,7 @@ function App() {
               [Box, 'Align View', 'Click a cube face'],
               [Focus, 'Frame Object', 'Double-click or .'],
               [House, 'Reset View', 'F'],
+              [Palette, 'Themes', 'T'],
               [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
               [LayoutGrid, 'Auto Arrange', 'A'],
               [Keyboard, 'Slice or Export', key + 'Enter'],

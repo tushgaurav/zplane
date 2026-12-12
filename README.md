@@ -32,6 +32,12 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 
 ![Trefoil Knot at layer 231 and 272% zoom](docs/preview.png)
 
+## Workspace themes
+
+Press **T** or open the palette next to **Import**. Try **Studio**, **Graphite**, **Blueprint** or **Sage** directly on your current plate. **Follow System** uses Studio in light mode and Graphite in dark mode. The preference stays in this browser, separate from project files. Filament and toolpath colors stay the same across themes.
+
+![Graphite workspace with the theme picker open](docs/themes.png)
+
 ## Controls
 
 | Action | Control |

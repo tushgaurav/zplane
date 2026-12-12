@@ -11,6 +11,21 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Zplane — 3D slicer</title>
+    <script>
+      // Paint the saved workspace background while the application bundle loads.
+      try {
+        const saved = localStorage.getItem('zplane.theme')
+        if (saved === 'system') {
+          document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'graphite'
+            : 'studio'
+        } else if (saved) {
+          document.documentElement.dataset.theme = saved
+        }
+      } catch {
+        // Studio is the CSS default when storage is unavailable.
+      }
+    </script>
   </head>
   <body style="margin: 0">
     <div id="root"></div>

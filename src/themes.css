@@ -1,0 +1,260 @@
+/* These colors are shared by the workspace and the miniature plates in the picker.
+   The canvas renderer reads the bed and cube colors only when the theme changes. */
+:root,
+[data-theme='studio'] {
+  color-scheme: light;
+  --surface: #ffffff;
+  --field: #ffffff;
+  --ink: #191e2b;
+  --text: #394153;
+  --muted: #606c81;
+  --border: #dfe3eb;
+  --line: #e7eaf0;
+  --accent: #2d56e7;
+  --action: #315cf6;
+  --on-action: #ffffff;
+  --tint: #eff3ff;
+  --hover: #f2f5fa;
+  --switch: #8894a7;
+  --stage-light: #fafbfd;
+  --stage: #f3f5f9;
+  --stage-edge: #edf0f6;
+  --bed: #f8faff;
+  --bed-grid: #c7d3e3;
+  --bed-major: #a6b6cc;
+  --bed-label: #657791;
+  --bed-side: #bcc5d2;
+  --cube-top: #ffffff;
+  --cube-front: #eff2f7;
+  --cube-side: #dce2ec;
+  --cube-edge: #99a5b8;
+  --cube-label: #556378;
+}
+[data-theme='graphite'] {
+  color-scheme: dark;
+  --surface: #212225;
+  --field: #292a2e;
+  --ink: #f4f4f5;
+  --text: #d8d9de;
+  --muted: #aaadb8;
+  --border: #414248;
+  --line: #37383d;
+  --accent: #ffa569;
+  --action: #ff9553;
+  --on-action: #291508;
+  --tint: #422f25;
+  --hover: #333439;
+  --switch: #6e707b;
+  --stage-light: #313338;
+  --stage: #1b1c20;
+  --stage-edge: #121316;
+  --bed: #303238;
+  --bed-grid: #494c54;
+  --bed-major: #666973;
+  --bed-label: #b2b4bd;
+  --bed-side: #62636c;
+  --cube-top: #505157;
+  --cube-front: #383a40;
+  --cube-side: #292a2e;
+  --cube-edge: #787b85;
+  --cube-label: #f0f1f3;
+}
+[data-theme='blueprint'] {
+  color-scheme: dark;
+  --surface: #0f2140;
+  --field: #152b50;
+  --ink: #eef7ff;
+  --text: #d5e7ff;
+  --muted: #a0b8d7;
+  --border: #304969;
+  --line: #233e60;
+  --accent: #64dcff;
+  --action: #50d6ff;
+  --on-action: #061f39;
+  --tint: #163c59;
+  --hover: #1d3759;
+  --switch: #59769a;
+  --stage-light: #1a4178;
+  --stage: #0c2852;
+  --stage-edge: #071a36;
+  --bed: #123768;
+  --bed-grid: #2f5988;
+  --bed-major: #5785ae;
+  --bed-label: #a7dafa;
+  --bed-side: #5186af;
+  --cube-top: #285488;
+  --cube-front: #123865;
+  --cube-side: #0c294e;
+  --cube-edge: #6fbbe6;
+  --cube-label: #caedff;
+}
+[data-theme='sage'] {
+  color-scheme: light;
+  --surface: #fbfcf7;
+  --field: #fffffc;
+  --ink: #182e26;
+  --text: #324c42;
+  --muted: #596e64;
+  --border: #cedbd1;
+  --line: #dce5db;
+  --accent: #106648;
+  --action: #137553;
+  --on-action: #ffffff;
+  --tint: #e1f1e6;
+  --hover: #eaf0e8;
+  --switch: #7b9386;
+  --stage-light: #f6f8ee;
+  --stage: #e6ede1;
+  --stage-edge: #d8e3d6;
+  --bed: #f2f6e9;
+  --bed-grid: #c2d2bf;
+  --bed-major: #99b3a0;
+  --bed-label: #546f5c;
+  --bed-side: #9ab09a;
+  --cube-top: #f7fcf2;
+  --cube-front: #e2ecdf;
+  --cube-side: #c5d6c5;
+  --cube-edge: #859f8b;
+  --cube-label: #435f50;
+}
+
+:root {
+  --warning: #a64b19;
+  --error: #c33545;
+  --success: #067b58;
+  --raised: 0 4px 13px #182b5109, 0 1px 3px #182b510b, 0 0 0 1px #1e37501a;
+  --overlay: 0 0 0 1px #1d355015, 0 5px 12px #17294709, 0 9px 32px #12295616;
+  --scrim: #17223c45;
+  --on-hover: color-mix(in srgb, var(--action) 89%, black);
+  --subtle-icon: color-mix(in srgb, var(--muted) 88%, var(--surface));
+  --tooltip: #1c2333;
+  --tip-text: #fff;
+}
+:root:is([data-theme='graphite'], [data-theme='blueprint']) {
+  --warning: #ffc284;
+  --error: #ff8c97;
+  --success: #62d9af;
+  --raised: 0 5px 16px #0002, 0 1px 4px #0002, 0 0 0 1px var(--border);
+  --overlay: 0 0 0 1px var(--border), 0 6px 15px #0003, 0 12px 35px #0003;
+  --scrim: #01071688;
+  --on-hover: color-mix(in srgb, var(--action) 83%, white);
+  --tooltip: #f0f4fb;
+  --tip-text: #161d2b;
+}
+
+:root:is([data-theme='graphite'], [data-theme='blueprint']) .printer-art {
+  filter: drop-shadow(0 0 0.85px #d4e6ffab);
+}
+
+.theme-control {
+  margin-left: 8px;
+}
+.theme-menu.menu {
+  left: auto;
+  right: -37px;
+  width: min(312px, 100vw - 26px);
+  padding: 12px 16px 16px;
+  max-height: calc(100dvh - var(--head) - 12px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.theme-menu header {
+  margin: 0 -5px 9px 0;
+}
+.theme-menu header button.icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.theme-menu header .icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.theme-card {
+  display: block;
+  text-align: left;
+  background: var(--field);
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.theme-art {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 4px;
+  background: radial-gradient(ellipse at 55% 27%, var(--stage-light), var(--stage) 66%, var(--stage-edge));
+}
+.theme-card span {
+  height: 32px;
+  font-size: 13px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+.theme-card[aria-pressed='true'] {
+  border-color: var(--action);
+  box-shadow: 0 0 0 1px var(--action);
+  color: var(--accent);
+  background: var(--tint);
+}
+.theme-card span svg {
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  stroke-width: 3;
+  background: var(--action);
+  color: var(--on-action);
+  border-radius: 50%;
+}
+.theme-system {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 540;
+}
+.theme-system > svg {
+  color: var(--muted);
+}
+.theme-system small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+.theme-system .switch {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+@media (hover: hover) {
+  .theme-card:hover {
+    border-color: var(--accent);
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .theme-layers {
+    transition: transform 180ms ease-out;
+  }
+  .theme-card:hover .theme-layers {
+    transform: translateY(-4px);
+  }
+}
+@media (max-width: 1020px) {
+  .theme-control {
+    margin-left: 0;
+  }
+}
+@media (max-width: 380px) {
+  .theme-menu.menu {
+    right: -31px;
+  }
+}
