@@ -423,7 +423,7 @@ export class Workspace {
       discard(this.paths)
       this.previewPaths = undefined
       if (s.preview) {
-        this.previewPaths = buildPaths(s.preview,p.settings)
+        this.previewPaths = buildPaths(s.preview, p.settings)
         p.parts
           .filter((q) => !q.hidden)
           .forEach((q) => {
@@ -438,7 +438,7 @@ export class Workspace {
     this.paths.children.forEach((o) => {
       if (o instanceof T.Mesh) o.visible = !s.solo
     })
-    this.previewPaths?.update(s.layer,s.solo,s.paths)
+    this.previewPaths?.update(s.layer, s.solo, s.paths)
     this.draw()
   }
   private pointRay(e: MouseEvent) {

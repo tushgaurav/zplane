@@ -39,6 +39,10 @@ test('off-center model on a rectangular bed produces matching G-code and preview
   assert.ok(progress.length > 2 && progress.every((p, i) => !i || p > progress[i - 1]))
   assert.equal(progress.at(-1), 1)
   assert.equal(result.layers.length, 30)
+  for (const layer of result.layers) {
+    assert.equal(layer.widths.length, layer.segments.length / 5)
+    assert.ok(layer.widths.some((width) => Math.abs(width - profile.nozzle * 1.05) < 0.001))
+  }
   assert.equal(result.layers[0].z, 0.2)
   assert.equal(result.layers.at(-1)?.z, 6)
   assert.deepEqual(roles(result), new Set([0, 1, 3, 4]))

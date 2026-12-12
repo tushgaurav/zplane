@@ -30,7 +30,7 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 4. Select **Slice plate**. Scrub through layers, isolate one, and toggle travel, walls, fill, supports and adhesion paths. The only generated G-code available for export is for the last successful slice of the current plate and settings.
 5. Inspect the machine details and G-code before any physical print. **Save project** creates a portable `.zplane` file containing models, transforms and settings. STL and 3MF exports contain visible geometry only.
 
-![Toolpaths through layer 258](docs/preview.png)
+![Trefoil Knot at layer 231 and 272% zoom](docs/preview.png)
 
 ## Controls
 
@@ -55,7 +55,7 @@ Move coordinates are in millimeters from the front-left corner. Rotation uses de
 
 - The current engine targets a rectangular bed, a single extruder, 1.75 mm filament, front-left XY origin and Marlin-compatible G-code. The included Creality profiles are starting points with generic start and end commands. Custom Marlin accepts other bed dimensions. There is no direct printer connection.
 - No physical printer has been used to validate these profiles. Confirm dimensions, firmware behavior, homing, machine limits, temperatures, leveling requirements, prime routine and relative extrusion before using an export. The generic startup homes the machine and does not supply a machine-specific leveling routine.
-- Time, mass and cost are estimates. Heating, calibration, actual acceleration limits and filament density can affect real results. Preview colors represent path roles. Lines show toolpath centers, not simulated extrusion widths. Overlap checks use object bounds. Inspect the preview for intersections and unsupported regions.
+- Time, mass and cost are estimates. Heating, calibration, actual acceleration limits and filament density can affect real results. Preview colors represent path roles. Extrusions use the slicer’s path widths and the configured layer height. Their shape is approximate. Thin lines indicate travel without extrusion. Overlap checks use object bounds. Inspect the preview for intersections and unsupported regions.
 - STL and OBJ coordinates are interpreted as millimeters with Z up. 3MF uses declared units and transforms. Meshes within one file are merged. Textures, material assignments and proprietary slicer settings are omitted.
 - Current limits include 128 MiB per input model, 256 MiB per project file, 2 million plate triangles, 5,000 layers and 5 million preview moves. Large jobs can exhaust browser memory earlier, particularly on phones.
 

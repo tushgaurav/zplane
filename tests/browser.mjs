@@ -125,6 +125,30 @@ try {
   await page.locator('.results button').nth(1).click()
   await page.locator('.slice').click()
   await page.locator('.preview-info').waitFor({ timeout: 30000 })
+  // At high zoom the center of a closed cube must hide the infill.
+  // The same infill must be visible when the walls are switched off.
+  await btn('View options').click()
+  await btn('Front view').click()
+  await page.keyboard.press('.')
+  await page.waitForFunction(() => parseInt(document.querySelector('.percent').textContent) > 300)
+  const surface = async () => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))),
+    )
+    return page.screenshot({
+      clip: { x: Math.round(px) - 60, y: Math.round(py) - 60, width: 120, height: 120 },
+    })
+  }
+  const closed = await surface()
+  await sw('Sparse infill').click()
+  assert.ok(closed.equals(await surface()), 'Interior paths leaked through the walls')
+  await sw('Walls').click()
+  const hollow = await surface()
+  assert.ok(!closed.equals(hollow), 'Wall geometry missing from the preview')
+  await sw('Sparse infill').click()
+  assert.ok(!hollow.equals(await surface()), 'Infill missing from the open preview')
+  await sw('Walls').click()
+  console.log('Zoomed wall occlusion and path filtering OK')
   await page.getByRole('slider').fill('32')
   await btn('Isolate layer').click()
   await sw('Travel').click()
