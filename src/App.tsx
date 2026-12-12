@@ -117,7 +117,7 @@ function App() {
   const show = preview && result
   const violation = visible.find((q) => outside(q, s.bed))
   const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
-  const issue = violation ? 'Outside build volume' : collision ? 'Objects may overlap' : ''
+  const issue = violation ? 'Outside Build Volume' : collision ? 'Objects May Overlap' : ''
   const pristine =
     p.parts.length === 1 &&
     part?.sample === 'helix' &&
@@ -315,9 +315,9 @@ function App() {
       setToast('Place a model inside the build volume first.')
       return
     }
-    modal('Compare presets')
+    modal('Compare Presets')
   }
-  const primary = () => (show ? modal('Export G-code') : run())
+  const primary = () => (show ? modal('Export G-Code') : run())
   useEffect(() => {
     if (!host.current || !cube.current || !axes.current) return
     let workspace: Workspace
@@ -437,7 +437,7 @@ function App() {
         e.preventDefault()
         return
       }
-      if (k === '?') modal('Workspace guide')
+      if (k === '?') modal('Workspace Guide')
       if (k === 'f') home()
       if (k === '.') view.current?.focus()
       if (k === '+' || k === '=') view.current?.zoom(1.2)
@@ -501,7 +501,7 @@ function App() {
         <div className="relative project" data-menu>
           <button
             className="title"
-            aria-label="Project menu"
+            aria-label="Project Menu"
             aria-expanded={popup === 'project'}
             onClick={() => menu('project')}
           >
@@ -512,29 +512,29 @@ function App() {
             <div className="floating menu pop">
               <MenuItem
                 icon={FilePlus2}
-                label="New project"
+                label="New Project"
                 onClick={() => replace({ ...p, name: 'Untitled', parts: [] })}
               />
-              <MenuItem icon={FolderOpen} label="Open file…" shortcut={key + 'O'} onClick={openFile} />
-              <MenuItem icon={Shapes} label="Sample library" onClick={() => modal('Sample library')} />
+              <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
+              <MenuItem icon={Shapes} label="Sample Library" onClick={() => modal('Sample Library')} />
               <hr />
-              <MenuItem icon={Pencil} label="Rename project" onClick={() => modal('Rename project')} />
+              <MenuItem icon={Pencil} label="Rename Project" onClick={() => modal('Rename Project')} />
               <MenuItem
                 icon={Save}
-                label="Save project"
+                label="Save Project"
                 shortcut={key + 'S'}
                 onClick={() => save('zplane')}
               />
               <hr />
               <MenuItem
                 icon={Download}
-                label="Export plate as STL"
+                label="Export Plate as STL"
                 disabled={!part}
                 onClick={() => save('stl')}
               />
               <MenuItem
                 icon={Download}
-                label="Export plate as 3MF"
+                label="Export Plate as 3MF"
                 disabled={!part}
                 onClick={() => save('3mf')}
               />
@@ -567,15 +567,15 @@ function App() {
             onClick={() => history(true)}
           />
           <i className="divider" />
-          <button className="secondary import" onClick={openFile} aria-label="Import model">
+          <button className="secondary import" onClick={openFile} aria-label="Import Model">
             <Upload />
             <span>Import</span>
           </button>
           <IconButton
-            label="Workspace guide"
+            label="Workspace Guide"
             shortcut="?"
             icon={CircleHelp}
-            onClick={() => modal('Workspace guide')}
+            onClick={() => modal('Workspace Guide')}
           />
         </div>
       </header>
@@ -607,16 +607,16 @@ function App() {
                       {q.name}
                     </button>
                     <IconButton
-                      label={q.hidden ? 'Show model' : 'Hide model'}
+                      label={q.hidden ? 'Show Model' : 'Hide Model'}
                       icon={q.hidden ? EyeOff : Eye}
                       onClick={() => patchPart(q.id, { hidden: !q.hidden })}
                     />
-                    <IconButton label="Remove model" icon={Trash2} onClick={() => remove(q.id)} />
+                    <IconButton label="Remove Model" icon={Trash2} onClick={() => remove(q.id)} />
                   </div>
                 ))}
                 {p.parts.length > 0 && <hr />}
-                <MenuItem label="Import model" icon={Plus} onClick={openFile} />
-                <MenuItem label="Sample library" icon={Shapes} onClick={() => modal('Sample library')} />
+                <MenuItem label="Import Model" icon={Plus} onClick={openFile} />
+                <MenuItem label="Sample Library" icon={Shapes} onClick={() => modal('Sample Library')} />
               </section>
             )}
           </div>
@@ -645,7 +645,7 @@ function App() {
                 ))}
                 <hr />
                 <IconButton
-                  label="Auto arrange"
+                  label="Auto Arrange"
                   icon={LayoutGrid}
                   shortcut="A"
                   disabled={!part}
@@ -719,15 +719,15 @@ function App() {
                     : openFile()
                 }
               >
-                {p.parts.length ? 'Show all' : 'Choose a file'}
+                {p.parts.length ? 'Show All' : 'Choose a File'}
               </button>
-              <button onClick={() => modal('Sample library')}>Browse samples</button>
+              <button onClick={() => modal('Sample Library')}>Browse Samples</button>
             </div>
           )}
           {show && (
             <div className="floating layer-control">
               <IconButton
-                label={playing ? 'Pause' : 'Play layers'}
+                label={playing ? 'Pause' : 'Play Layers'}
                 icon={playing ? Pause : Play}
                 side="top"
                 onClick={togglePlay}
@@ -748,7 +748,7 @@ function App() {
               />
               <small>{show.layers[layer - 1]?.z} mm</small>
               <IconButton
-                label="Isolate layer"
+                label="Isolate Layer"
                 icon={ScanLine}
                 side="top"
                 active={solo}
@@ -759,22 +759,22 @@ function App() {
           <div className="view-tools" data-menu>
             <div className="floating zoom">
               <IconButton
-                label="Zoom out"
+                label="Zoom Out"
                 icon={Minus}
                 side="top"
                 onClick={() => view.current?.zoom(1 / 1.2)}
               />
-              <button className="percent" title="Reset zoom" onClick={() => view.current?.zoom(0)}>
+              <button className="percent" title="Reset Zoom" onClick={() => view.current?.zoom(0)}>
                 {zoom}%
               </button>
-              <IconButton label="Zoom in" icon={Plus} side="top" onClick={() => view.current?.zoom(1.2)} />
+              <IconButton label="Zoom In" icon={Plus} side="top" onClick={() => view.current?.zoom(1.2)} />
               <i className="divider" />
-              <IconButton label="Reset view" icon={Maximize} shortcut="F" side="top" onClick={home} />
+              <IconButton label="Reset View" icon={Maximize} shortcut="F" side="top" onClick={home} />
             </div>
             <div className="relative">
               <IconButton
                 className="floating view-btn"
-                label="View options"
+                label="View Options"
                 icon={Settings2}
                 side="top"
                 active={popup === 'view' || overhangs}
@@ -785,18 +785,18 @@ function App() {
                   <MenuItem
                     icon={Focus}
                     disabled={!part}
-                    label="Frame object"
+                    label="Frame Object"
                     shortcut="."
                     onClick={() => {
                       view.current?.focus()
                       setPopup('')
                     }}
                   />
-                  <MenuItem icon={Grid2X2} label="Bed grid" checked={grid} onClick={() => setGrid(!grid)} />
+                  <MenuItem icon={Grid2X2} label="Bed Grid" checked={grid} onClick={() => setGrid(!grid)} />
                   {!show && (
                     <MenuItem
                       icon={Triangle}
-                      label="Overhangs over 45°"
+                      label="Overhangs Over 45°"
                       checked={overhangs}
                       onClick={() => setOverhangs(!overhangs)}
                     />
@@ -805,7 +805,7 @@ function App() {
                   {views.map((v, i) => (
                     <MenuItem
                       key={v}
-                      label={v[0].toUpperCase() + v.slice(1) + ' view'}
+                      label={v[0].toUpperCase() + v.slice(1) + ' View'}
                       icon={i ? Box : House}
                       onClick={() => {
                         view.current?.view(v)
@@ -875,14 +875,14 @@ function App() {
               onClick={primary}
             >
               {show ? <Download /> : <Layers />}
-              {show ? 'Export G-code' : 'Slice plate'}
+              {show ? 'Export G-Code' : 'Slice Plate'}
               <kbd>{key}↵</kbd>
             </button>
           </div>
         </aside>
-        {sheet && <button className="scrim" aria-label="Hide settings" onClick={() => setSheet(false)} />}
+        {sheet && <button className="scrim" aria-label="Hide Settings" onClick={() => setSheet(false)} />}
       </main>
-      {dialog === 'Sample library' && (
+      {dialog === 'Sample Library' && (
         <Dialog title={dialog} close={close} wide>
           <div className="samples">
             {samples.map((m) => (
@@ -898,7 +898,7 @@ function App() {
           </p>
         </Dialog>
       )}
-      {dialog === 'Rename project' && (
+      {dialog === 'Rename Project' && (
         <Dialog title={dialog} close={close}>
           <form
             onSubmit={(e) => {
@@ -923,7 +923,7 @@ function App() {
           </form>
         </Dialog>
       )}
-      {dialog === 'Workspace guide' && (
+      {dialog === 'Workspace Guide' && (
         <Dialog title={dialog} close={close}>
           <p>
             Drop an STL, OBJ or 3MF file onto the plate. The first import replaces the starter vase. Open the
@@ -934,12 +934,12 @@ function App() {
               [Mouse, 'Orbit', 'Drag'],
               [Move, 'Pan', 'Shift + drag'],
               [ZoomIn, 'Zoom', 'Scroll or pinch'],
-              [Box, 'Align view', 'Click a cube face'],
-              [Focus, 'Frame object', 'Double-click or .'],
-              [House, 'Reset view', 'F'],
+              [Box, 'Align View', 'Click a cube face'],
+              [Focus, 'Frame Object', 'Double-click or .'],
+              [House, 'Reset View', 'F'],
               [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
-              [LayoutGrid, 'Auto arrange', 'A'],
-              [Keyboard, 'Slice or export', key + 'Enter'],
+              [LayoutGrid, 'Auto Arrange', 'A'],
+              [Keyboard, 'Slice or Export', key + 'Enter'],
             ] as const
           ).map(([Icon, label, hint]) => (
             <Row key={label} icon={Icon} label={label}>
@@ -962,13 +962,13 @@ function App() {
               </a>
             </p>
           )}
-          <button className="secondary full" onClick={() => modal('Sample library')}>
+          <button className="secondary full" onClick={() => modal('Sample Library')}>
             <Shapes />
-            Sample library
+            Sample Library
           </button>
         </Dialog>
       )}
-      {dialog === 'Compare presets' && (
+      {dialog === 'Compare Presets' && (
         <Compare
           project={p}
           close={close}
@@ -979,7 +979,7 @@ function App() {
           }}
         />
       )}
-      {dialog === 'Export G-code' && show && (
+      {dialog === 'Export G-Code' && show && (
         <Dialog title={dialog} close={close}>
           <Row label="Printer">
             <strong>{s.printer}</strong>
@@ -1006,7 +1006,7 @@ function App() {
           </p>
           <button className="primary" onClick={() => save('gcode')}>
             <Download />
-            Download G-code · {fmt(show.gcode.length / 1e6)} MB
+            Download G-Code · {fmt(show.gcode.length / 1e6)} MB
           </button>
         </Dialog>
       )}

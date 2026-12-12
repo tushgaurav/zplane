@@ -26,9 +26,9 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 
 1. Orbit the Helix Vase or use the project name menu to open the sample library. Try the calibration cube for a quick slice. Dropping a model onto the unchanged starter vase replaces it. Later imports add objects to the plate.
 2. Choose a printer, nozzle, material, temperatures and filament price. The in-app price field uses USD per kilogram. On phones, open the bottom settings sheet.
-3. Select a preset or use **Compare presets** to run three slices with the current plate. Optional time and filament limits highlight the finest preset that fits. Selecting a result applies its layer height, wall count, speed and infill density.
-4. Select **Slice plate**. Scrub through layers, isolate one, and toggle travel, walls, fill, supports and adhesion paths. The only generated G-code available for export is for the last successful slice of the current plate and settings.
-5. Inspect the machine details and G-code before any physical print. **Save project** creates a portable `.zplane` file containing models, transforms and settings. STL and 3MF exports contain visible geometry only.
+3. Select a preset or use **Compare Presets** to run three slices with the current plate. Optional time and filament limits highlight the finest preset that fits. Selecting a result applies its layer height, wall count, speed and infill density.
+4. Select **Slice Plate**. Scrub through layers, isolate one, and toggle travel, walls, fill, supports and adhesion paths. The only generated G-code available for export is for the last successful slice of the current plate and settings.
+5. Inspect the machine details and G-code before any physical print. **Save Project** creates a portable `.zplane` file containing models, transforms and settings. STL and 3MF exports contain visible geometry only.
 
 ![Trefoil Knot at layer 231 and 272% zoom](docs/preview.png)
 
@@ -38,18 +38,18 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 | --- | --- |
 | Orbit, pan, zoom | Drag, Shift + drag, scroll or pinch |
 | Frame a part | Double-click it or press `.` |
-| Reset view | `F` |
-| Axis-aligned view | Click a cube face or use View options |
+| Reset View | `F` |
+| Axis-aligned view | Click a cube face or use View Options |
 | Select, move, rotate, scale | `V`, `M`, `R`, `S` |
-| Lay a surface on the bed | Rotate → Lay on face → click a flat surface |
+| Lay a surface on the bed | Rotate → Lay on Face → click a flat surface |
 | Arrange, duplicate, remove | `A`, Ctrl/⌘ + D, Delete |
 | Undo, redo | Ctrl/⌘ + Z, Ctrl/⌘ + Shift + Z |
 | Open, save project | Ctrl/⌘ + O, Ctrl/⌘ + S |
 | Slice or export | Ctrl/⌘ + Enter |
 | Step through layers | Up and down arrows |
-| Workspace guide | `?` |
+| Workspace Guide | `?` |
 
-Move coordinates are in millimeters from the front-left corner. Rotation uses degrees, and scale is a percentage of the original mesh. In Move mode drag the part across the plate. In Rotate mode drag horizontally to spin it around Z. In Scale mode drag vertically to resize. Drag empty space to orbit. View options also contains a visual check for downward slopes beyond 45°.
+Move coordinates are in millimeters from the front-left corner. Rotation uses degrees, and scale is a percentage of the original mesh. In Move mode drag the part across the plate. In Rotate mode drag horizontally to spin it around Z. In Scale mode drag vertically to resize. Drag empty space to orbit. View Options also contains a visual check for downward slopes beyond 45°.
 
 ## Scope and limits
 

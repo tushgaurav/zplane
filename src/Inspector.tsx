@@ -81,7 +81,7 @@ export function Inspector({
           <span>
             <strong>{s.printer}</strong>
             <small>
-              {s.nozzle} mm nozzle <b>·</b> {s.bed.join(' × ')} mm
+              {s.nozzle} mm Nozzle <b>·</b> {s.bed.join(' × ')} mm
             </small>
           </span>
           <ChevronDown />
@@ -173,7 +173,7 @@ export function Inspector({
         </div>
         <button className="compare-link" onClick={compare}>
           <ChartNoAxesColumn />
-          Compare presets
+          Compare Presets
         </button>
       </section>
       {modal && (
@@ -217,7 +217,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
             }}
           >
             <strong>{pr.name}</strong>
-            <small>{pr.name !== 'Custom Marlin' ? pr.bed.join(' × ') + ' mm' : 'Custom bed'}</small>
+            <small>{pr.name !== 'Custom Marlin' ? pr.bed.join(' × ') + ' mm' : 'Custom Bed'}</small>
             {pr.name === printer && <Check />}
           </button>
         ))}
@@ -262,7 +262,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
           })
         }
       >
-        Apply printer
+        Apply Printer
       </button>
     </>
   )
@@ -349,7 +349,7 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
       </Row>
       <p>Check temperatures against the filament label and your printer’s hot end and bed limits.</p>
       <button className="primary" onClick={() => done({ color, price, settings: s })}>
-        Apply filament
+        Apply Filament
       </button>
     </>
   )
@@ -399,10 +399,10 @@ export function PreviewInfo({
       </Row>
       <button className="secondary full" onClick={compare}>
         <ChartNoAxesColumn />
-        Compare presets
+        Compare Presets
       </button>
       <h3>Toolpaths</h3>
-      {['Travel', 'Walls', '', 'Sparse infill', 'Solid infill', 'Supports', 'Skirt & brim'].map(
+      {['Travel', 'Walls', '', 'Sparse Infill', 'Solid Infill', 'Supports', 'Skirt & Brim'].map(
         (label, i) =>
           label && (
             <Row key={i} label={label}>

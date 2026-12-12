@@ -80,6 +80,7 @@ export function Num({
   buttons?: boolean
 }) {
   const [text, setText] = useState<string | null>(null)
+  const stepLabel = label.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
   const commit = (v: number) => {
     const next = Math.min(max, Math.max(min, Number(v.toFixed(decimals))))
     if (Number.isFinite(next) && Math.abs(next - value) > 1e-7) onChange(next)
@@ -88,7 +89,11 @@ export function Num({
   return (
     <div className={'num' + (buttons ? ' steps' : '')}>
       {buttons && (
-        <button aria-label={'Decrease ' + label} disabled={value <= min} onClick={() => commit(value - step)}>
+        <button
+          aria-label={'Decrease ' + stepLabel}
+          disabled={value <= min}
+          onClick={() => commit(value - step)}
+        >
           <Minus />
         </button>
       )}
@@ -116,7 +121,11 @@ export function Num({
       />
       {unit && <span>{unit}</span>}
       {buttons && (
-        <button aria-label={'Increase ' + label} disabled={value >= max} onClick={() => commit(value + step)}>
+        <button
+          aria-label={'Increase ' + stepLabel}
+          disabled={value >= max}
+          onClick={() => commit(value + step)}
+        >
           <Plus />
         </button>
       )}

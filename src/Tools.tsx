@@ -44,7 +44,7 @@ export function Transform({
     return (
       <section className="floating transform pop">
         <header>
-          <h3>Lay on face</h3>
+          <h3>Lay on Face</h3>
           <IconButton label="Cancel" icon={X} onClick={close} />
         </header>
         <p>Click the flat surface you want facing down. Drag the view to find it.</p>
@@ -63,8 +63,8 @@ export function Transform({
         <IconButton label="Done" icon={X} onClick={close} />
       </header>
       {tool === 'scale' && (
-        <Row label="Uniform scale" icon={uniform ? Lock : Unlock}>
-          <Switch label="Uniform scale" value={uniform} onChange={setUniform} />
+        <Row label="Uniform Scale" icon={uniform ? Lock : Unlock}>
+          <Switch label="Uniform Scale" value={uniform} onChange={setUniform} />
         </Row>
       )}
       {['X', 'Y', 'Z'].map((axis, i) => {
@@ -102,7 +102,7 @@ export function Transform({
             {rotate && (
               <button
                 className="quarter"
-                aria-label={'Rotate ' + axis + ' 90 degrees'}
+                aria-label={'Rotate ' + axis + ' 90 Degrees'}
                 onClick={() => {
                   const r = [...part.rotation] as XYZ
                   r[i] = (r[i] + 90) % 360
@@ -125,7 +125,7 @@ export function Transform({
       <small>{size.map((n) => fmt(n)).join(' × ')} mm</small>
       {tool === 'move' ? (
         <button className="secondary full" onClick={reset}>
-          Center on bed
+          Center on Bed
         </button>
       ) : tool === 'scale' ? (
         <button
@@ -135,12 +135,12 @@ export function Transform({
             if (factor > 0) change({ x: 0, y: 0, scale: part.scale.map((n) => n * factor) as XYZ })
           }}
         >
-          Fit to bed
+          Fit to Bed
         </button>
       ) : (
         <button className="secondary full" onClick={layFlat}>
           <ArrowDownToLine />
-          Lay on face
+          Lay on Face
         </button>
       )}
     </section>
@@ -186,7 +186,7 @@ export function Compare({
   const best = matches.lastIndexOf(true)
   const done = results.length === presets.length
   return (
-    <Dialog title="Compare presets" close={close} wide>
+    <Dialog title="Compare Presets" close={close} wide>
       <p>
         Set a time or material limit to find the finest preset that fits. Leave a limit at zero to skip it.
       </p>
