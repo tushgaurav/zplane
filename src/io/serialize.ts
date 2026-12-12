@@ -1,7 +1,8 @@
 import type { BufferGeometry } from 'three'
 import { validate } from '../engine/validate'
 import { samples } from '../models'
-import { materials, printers, type Part, type Project, type XYZ } from '../project'
+import { printerFor } from '../printers'
+import { materials, type Part, type Project, type XYZ } from '../project'
 import { prepareMesh } from './mesh'
 import type { ProjectData } from './project'
 
@@ -54,7 +55,7 @@ function checkState(s: StoredProject) {
     throw new Error('Invalid project details.')
   }
   validate(s.settings)
-  const printer = printers.find((p) => p.name === s.settings.printer)
+  const printer = printerFor(s.settings.printer)
   if (!printer || (printer.name !== 'Custom Marlin' && printer.bed.some((n, i) => n !== s.settings.bed[i]))) {
     throw new Error('The build volume does not match a known printer.')
   }

@@ -142,7 +142,7 @@
   --tip-text: #161d2b;
 }
 
-:root:is([data-theme='graphite'], [data-theme='blueprint']) .printer-art {
+:root:is([data-theme='graphite'], [data-theme='blueprint']) .printer-art:not(.custom-printer) {
   filter: drop-shadow(0 0 0.85px #d4e6ffab);
 }
 

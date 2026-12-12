@@ -1,3 +1,4 @@
+import { printerFor } from '../printers'
 import type { Settings } from './types'
 
 export function validate(s: Settings) {
@@ -17,6 +18,9 @@ export function validate(s: Settings) {
     throw new Error('Invalid support style.')
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
+  const printer = printerFor(s.printer)
+  if (printer && printer.output !== 'marlin' && !printer.nozzles.includes(s.nozzle))
+    throw new Error('Choose a supported nozzle for this printer.')
   if (!Array.isArray(s.bed) || s.bed.length !== 3) throw new Error('Invalid bed dimensions.')
   for (const value of s.bed) check('Bed size (mm)', value, 10, 2000)
   check('Nozzle diameter (mm)', s.nozzle, 0.15, 1.2)
@@ -30,8 +34,8 @@ export function validate(s: Settings) {
   check('Bottom layers', s.bottomLayers ?? 3, 0, 50)
   check('Print speed (mm/s)', s.speed, 1, 600)
   check('Travel speed (mm/s)', s.travelSpeed ?? 150, 1, 800)
-  check('Nozzle temperature (°C)', s.nozzleTemp, 150, 300)
-  check('Bed temperature (°C)', s.bedTemp, 0, 120)
+  check('Nozzle temperature (°C)', s.nozzleTemp, 150, printer?.maxNozzle ?? 300)
+  check('Bed temperature (°C)', s.bedTemp, 0, printer?.maxBed ?? 120)
   check('Fan (%)', s.fan ?? 100, 0, 100)
   check('Retraction (mm)', s.retraction ?? 0.8, 0, 15)
   check('Support angle (°)', s.supportAngle ?? 45, 0, 90)

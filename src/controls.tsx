@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type ReactNode } from 'react'
+import { useId, useState, useRef, useEffect, type ReactNode } from 'react'
 import { Check, ChevronDown, Minus, Plus, X, type LucideIcon } from 'lucide-react'
 export function IconButton({
   label,
@@ -242,15 +242,16 @@ export function MenuItem({
   )
 }
 export function PrinterArt() {
+  const id = useId()
   return (
     <svg className="printer-art" viewBox="0 0 62 62" aria-hidden>
       <defs>
-        <linearGradient id="rail" x2="1" y2=".1">
+        <linearGradient id={id + 'rail'} x2="1" y2=".1">
           <stop stopColor="#717b8a" />
           <stop offset=".45" stopColor="#2b3340" />
           <stop offset="1" stopColor="#111721" />
         </linearGradient>
-        <linearGradient id="floor" x2=".3" y2="1">
+        <linearGradient id={id + 'floor'} x2=".3" y2="1">
           <stop stopColor="#737a88" />
           <stop offset="1" stopColor="#343c49" />
         </linearGradient>
@@ -260,7 +261,7 @@ export function PrinterArt() {
       <path d="M7 43 39 49 39 56 7 50Z" fill="#222831" />
       <path d="M39 49 54 40V47L39 56Z" fill="#101722" />
       <path d="M12 50v3l6 1v-3M32 54v3l5 1v-3M48 49v3l4-2v-3" fill="#202931" />
-      <path d="M14 9 18 9 18 44 14 44Z M46 12 50 12 50 46 46 46Z" fill="url(#rail)" />
+      <path d="M14 9 18 9 18 44 14 44Z M46 12 50 12 50 46 46 46Z" fill={`url(#${id}rail)`} />
       <path d="M14 8 17 6 51 9 51 13 47 15 14 12Z" fill="#171f29" />
       <path d="M14 8 47 11 51 9 17 6" fill="#70798a" />
       <path d="M16 12V43M48 15V46M45 15V44" stroke="#838b99" strokeWidth=".8" />
@@ -275,7 +276,7 @@ export function PrinterArt() {
       <circle cx="29" cy="27.5" r="2.2" fill="#151924" />
       <path d="M28 32h3l-1 3Z" fill="#ed9d38" />
       <path d="M6 39 22 33 50 36 36 44 6 41Z" fill="#1b1f25" />
-      <path d="M6 39 22 33 50 36 36 43Z" fill="url(#floor)" />
+      <path d="M6 39 22 33 50 36 36 43Z" fill={`url(#${id}floor)`} />
       <path d="M42 48 48 40 60 42 56 52Z" fill="#181c22" />
       <path d="M45 47 49 42 57 43 54 49Z" fill="#6187bc" />
       <circle cx="55" cy="50" r="1.1" fill="#c5c9d1" />

@@ -1,6 +1,9 @@
 import { Box3, BufferGeometry, Euler, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
+import { printers } from './printers'
 import { samples, type Sample } from './models'
 import type { Settings } from './engine'
+
+export { printers }
 
 export type XYZ = [number, number, number]
 export type Part = {
@@ -21,13 +24,6 @@ export type Project = {
   color: string
   price: number
 }
-export const printers = [
-  { name: 'Creality Ender-3 V2', bed: [220, 220, 250] as XYZ },
-  { name: 'Creality Ender-3 Pro', bed: [220, 220, 250] as XYZ },
-  { name: 'Creality Ender-3 Max', bed: [300, 300, 340] as XYZ },
-  { name: 'Creality CR-10', bed: [300, 300, 400] as XYZ },
-  { name: 'Custom Marlin', bed: [220, 220, 250] as XYZ },
-]
 export const materials = [
   { name: 'PLA', nozzleTemp: 205, bedTemp: 60, fan: 100, price: 20 },
   { name: 'PETG', nozzleTemp: 235, bedTemp: 75, fan: 40, price: 24 },
@@ -80,7 +76,7 @@ export function initial(sample?: Sample): Project {
       topLayers: 4,
       bottomLayers: 4,
       fan: 100,
-      retraction: 5,
+      retraction: printers[0].retraction,
       supportAngle: 45,
       brimWidth: 5,
       travelSpeed: 120,

@@ -20,8 +20,10 @@ import {
   ChartNoAxesColumn,
   type LucideIcon,
 } from 'lucide-react'
-import { Dialog, LayersArt, Num, PrinterArt, Row, Select, Spool, Switch } from './controls'
-import { colors, materials, presets, printers, duration, fmt, type Project, type XYZ } from './project'
+import { printerFor, printers } from './printers'
+import { PrinterArt, BrandLogo } from './PrinterArt'
+import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
+import { colors, materials, presets, duration, fmt, type Project, type XYZ } from './project'
 import type { Settings, SliceResult } from './engine'
 import { pathColors } from './geometry/toolpaths'
 
@@ -47,6 +49,7 @@ export function Inspector({
   const [advanced, setAdvanced] = useState(false)
   const [modal, setModal] = useState('')
   const s = p.settings
+  const profile = printerFor(s.printer)!
   const update = (o: Partial<Settings>) => change({ settings: { ...s, ...o } })
   const num = (
     key: keyof Settings,
@@ -75,9 +78,12 @@ export function Inspector({
   return (
     <>
       <div className="equipment">
-        <h3>Printer</h3>
+        <h3 className="printer-title">
+          Printer
+          <BrandLogo brand={profile.brand} />
+        </h3>
         <button className="equipment-btn" onClick={() => setModal('Printer')}>
-          <PrinterArt />
+          <PrinterArt frame={profile.frame} />
           <span>
             <strong>{s.printer}</strong>
             <small>
@@ -177,7 +183,7 @@ export function Inspector({
         </button>
       </section>
       {modal && (
-        <Dialog key={modal} title={modal} close={() => setModal('')}>
+        <Dialog wide={modal === 'Printer'} key={modal} title={modal} close={() => setModal('')}>
           {modal === 'Printer' ? (
             <PrinterDialog
               settings={s}
@@ -201,28 +207,44 @@ export function Inspector({
   )
 }
 function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Partial<Settings>) => void }) {
-  const [printer, setPrinter] = useState(s.printer!),
-    [nozzle, setNozzle] = useState(s.nozzle),
-    [bed, setBed] = useState(s.bed)
+  const [selected, setPrinter] = useState(printerFor(s.printer)!),
+    [diameter, setNozzle] = useState(s.nozzle),
+    [customBed, setCustomBed] = useState(s.bed)
+  const nozzle = selected.nozzles.includes(diameter) ? diameter : 0.4
+  const bed = selected.brand ? selected.bed : customBed
+  const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
   return (
     <>
-      <div className="choice-list">
-        {printers.map((pr) => (
-          <button
-            key={pr.name}
-            aria-pressed={pr.name === printer}
-            onClick={() => {
-              setPrinter(pr.name)
-              if (pr.name !== 'Custom Marlin') setBed(pr.bed)
-            }}
-          >
-            <strong>{pr.name}</strong>
-            <small>{pr.name !== 'Custom Marlin' ? pr.bed.join(' × ') + ' mm' : 'Custom Bed'}</small>
-            {pr.name === printer && <Check />}
-          </button>
-        ))}
-      </div>
-      {printer === 'Custom Marlin' &&
+      {(['Creality', 'Bambu Lab', undefined] as const).map((brand) => (
+        <section key={brand ?? 'custom'} className="printer-group" aria-label={brand ?? 'Custom'}>
+          {brand && (
+            <div className="printer-manufacturer">
+              <BrandLogo brand={brand} />
+            </div>
+          )}
+          <div className="choice-list">
+            {printers
+              .filter((pr) => pr.brand === brand)
+              .map((pr) => (
+                <button
+                  key={pr.name}
+                  aria-label={pr.name}
+                  aria-description={pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}
+                  aria-pressed={pr === selected}
+                  onClick={() => setPrinter(pr)}
+                >
+                  <PrinterArt frame={pr.frame} />
+                  <span>
+                    <strong>{pr.brand ? pr.name.slice(pr.brand.length + 1) : pr.name}</strong>
+                    <small>{pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}</small>
+                  </span>
+                  {pr === selected && <Check className="printer-check" />}
+                </button>
+              ))}
+          </div>
+        </section>
+      ))}
+      {!selected.brand &&
         bed.map((n, i) => (
           <Row key={i} label={['Width (X)', 'Depth (Y)', 'Height (Z)'][i]}>
             <Num
@@ -234,7 +256,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
               onChange={(n) => {
                 const a = [...bed] as XYZ
                 a[i] = n
-                setBed(a)
+                setCustomBed(a)
               }}
             />
           </Row>
@@ -242,23 +264,34 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
       <Row label="Nozzle diameter">
         <Select
           label="Nozzle diameter"
-          options={['0.2', '0.25', '0.3', '0.4', '0.5', '0.6', '0.8', '1'].map((x) => x + ' mm')}
+          options={selected.nozzles.map((x) => x + ' mm')}
           value={nozzle + ' mm'}
           onChange={(v) => setNozzle(parseFloat(v))}
         />
       </Row>
-      <p>
-        Single extruder, 1.75 mm filament, front-left origin. Zplane generates generic Marlin G-code. Verify
-        your machine’s limits and start sequence before printing.
+      <p className="printer-note">
+        {selected.output === '3mf'
+          ? 'Preview layers here. Export the model as 3MF and slice it in Bambu Studio to print. Print settings stay in Zplane.'
+          : selected.output === 'klipper'
+            ? 'For a stock K1 with Klipper. Check that your printer supports the START_PRINT and END_PRINT macros.'
+            : 'Generic Marlin G-code for a single extruder with 1.75 mm filament. Check your machine limits and start sequence before printing.'}
       </p>
+      {clamped && (
+        <p className="caution">
+          This profile will lower the nozzle or bed temperature. Check your filament settings before slicing.
+        </p>
+      )}
       <button
         className="primary"
         onClick={() =>
           done({
-            printer,
+            printer: selected.name,
             nozzle,
             bed,
             layerHeight: nozzle === s.nozzle ? s.layerHeight : +(nozzle * 0.5).toFixed(2),
+            nozzleTemp: Math.min(s.nozzleTemp, selected.maxNozzle),
+            bedTemp: Math.min(s.bedTemp, selected.maxBed),
+            retraction: selected.name === s.printer || !selected.brand ? s.retraction : selected.retraction,
           })
         }
       >
@@ -268,6 +301,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
   )
 }
 function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) => void }) {
+  const profile = printerFor(p.settings.printer)!
   const [s, set] = useState(p.settings),
     [color, setColor] = useState(p.color),
     [price, setPrice] = useState(p.price)
@@ -283,7 +317,7 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
                 ...s,
                 material: m.name,
                 nozzleTemp: m.nozzleTemp,
-                bedTemp: m.bedTemp,
+                bedTemp: Math.min(m.bedTemp, profile.maxBed),
                 fan: m.fan,
                 speed: m.name === 'TPU' ? 25 : s.material === 'TPU' ? 50 : s.speed,
               })
@@ -322,7 +356,7 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
           label="Nozzle temperature"
           value={s.nozzleTemp}
           min={150}
-          max={300}
+          max={profile.maxNozzle}
           unit="°C"
           onChange={(nozzleTemp) => set({ ...s, nozzleTemp })}
         />
@@ -331,7 +365,7 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
         <Num
           label="Bed temperature"
           value={s.bedTemp}
-          max={120}
+          max={profile.maxBed}
           unit="°C"
           onChange={(bedTemp) => set({ ...s, bedTemp })}
         />
@@ -347,7 +381,10 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
           onChange={setPrice}
         />
       </Row>
-      <p>Check temperatures against the filament label and your printer’s hot end and bed limits.</p>
+      <p>
+        Check your printer and filament limits. Zplane accepts up to {profile.maxNozzle} °C at the nozzle and{' '}
+        {profile.maxBed} °C on the bed.
+      </p>
       <button className="primary" onClick={() => done({ color, price, settings: s })}>
         Apply Filament
       </button>

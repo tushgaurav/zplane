@@ -1046,11 +1046,48 @@ dialog::backdrop,
   width: 100%;
   display: block;
 }
-.choice-list {
+.printer-title,
+.printer-manufacturer {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-logo {
+  display: block;
+  width: 89px;
+  height: 25px;
+  object-fit: contain;
+  object-position: left center;
+}
+.brand-logo.bambu-lab {
+  width: 72px;
+}
+.printer-title .brand-logo {
+  width: 83px;
+  height: 23px;
+  margin-block: -3px;
+  object-position: right center;
+}
+:root:is([data-theme='graphite'], [data-theme='blueprint']) .brand-logo {
+  filter: brightness(0) invert(1);
+}
+.printer-manufacturer {
+  gap: 12px;
+  margin: 0 0 7px;
+}
+.printer-manufacturer::after {
+  content: '';
+  background: var(--line);
+  height: 1px;
+  flex: 1;
+}
+.printer-group {
+  margin-bottom: 14px;
+}
+.choice-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 }
 .choice-list button,
 .material-choices button {
@@ -1059,12 +1096,105 @@ dialog::backdrop,
   border: 1px solid var(--border);
   font-size: 13px;
 }
-.choice-list button small {
-  margin-left: auto;
-  font-size: 11px;
+.choice-list button {
+  height: 60px;
+  background: var(--field);
+  justify-content: start;
+  text-align: left;
+  border-radius: 10px;
+  gap: 12px;
 }
-.choice-list svg {
-  width: 15px;
+.choice-list button:only-child {
+  grid-column: 1/-1;
+  height: 52px;
+}
+.choice-list button span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.choice-list .printer-art {
+  width: 40px;
+  height: 40px;
+}
+.printer-art.custom-printer {
+  padding: 10px;
+  color: var(--muted);
+  filter: none;
+}
+.choice-list small {
+  font-size: 12px;
+}
+.printer-check {
+  width: 17px;
+  height: 17px;
+  margin-left: auto;
+  border-radius: 50%;
+  padding: 2px;
+  color: var(--on-action);
+  background: var(--action);
+}
+.printer-check.lucide {
+  stroke-width: 3;
+}
+.printer-note {
+  margin: 8px 0 16px;
+}
+@media (max-width: 540px) {
+  .choice-list button {
+    height: 64px;
+    padding: 0 10px;
+    gap: 3px;
+    position: relative;
+  }
+  .choice-list button:not(:only-child) .printer-art {
+    display: none;
+  }
+  .choice-list small {
+    font-size: 11px;
+  }
+  .choice-list button:not(:only-child) .printer-check {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 14px;
+    height: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .choice-list button {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .choice-list small {
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+  .choice-list button:not(:only-child) .printer-check {
+    top: 4px;
+    right: 4px;
+    width: 12px;
+    height: 12px;
+  }
+}
+@media (max-height: 750px) {
+  .printer-group {
+    margin-bottom: 9px;
+  }
+  .printer-manufacturer {
+    margin-bottom: 4px;
+  }
+  .choice-list {
+    gap: 6px;
+  }
+  .choice-list button,
+  .choice-list button:only-child {
+    height: 49px;
+  }
+  .printer-note {
+    margin: 6px 0 11px;
+    line-height: 1.4;
+  }
 }
 .choice-list button[aria-pressed='true'],
 .material-choices button[aria-pressed='true'] {

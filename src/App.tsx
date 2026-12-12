@@ -58,6 +58,7 @@ import {
   type Part,
   type Project,
 } from './project'
+import { printerFor } from './printers'
 import { Workspace, type Tool, type View } from './scene'
 import { slice, type SliceResult } from './engine'
 import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
@@ -118,6 +119,8 @@ function App() {
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && result
+  const output = printerFor(s.printer)?.output
+  const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
   const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
   const issue = violation ? 'Outside Build Volume' : collision ? 'Objects May Overlap' : ''
@@ -320,7 +323,7 @@ function App() {
     }
     modal('Compare Presets')
   }
-  const primary = () => (show ? modal('Export G-Code') : run())
+  const primary = () => (show ? modal(exportAction) : run())
   useEffect(() => {
     if (!host.current || !cube.current || !axes.current) return
     let workspace: Workspace
@@ -880,7 +883,7 @@ function App() {
               onClick={primary}
             >
               {show ? <Download /> : <Layers />}
-              {show ? 'Export G-Code' : 'Slice Plate'}
+              {show ? exportAction : 'Slice Plate'}
               <kbd>{key}↵</kbd>
             </button>
           </div>
@@ -985,7 +988,28 @@ function App() {
           }}
         />
       )}
-      {dialog === 'Export G-Code' && show && (
+      {dialog === 'Export 3MF' && show && (
+        <Dialog title={dialog} close={close}>
+          <Row label="Printer">
+            <strong>{s.printer}</strong>
+          </Row>
+          <Row label="Build volume">
+            <strong>{s.bed.join(' × ')} mm</strong>
+          </Row>
+          <p>
+            Open the 3MF in Bambu Studio, select your {s.printer} with a {s.nozzle} mm nozzle and slice it
+            there before printing.
+          </p>
+          <p>
+            The file contains visible model geometry only. Print settings, supports and toolpaths stay in
+            Zplane.
+          </p>
+          <button className="primary" onClick={() => save('3mf')}>
+            <Download /> Download 3MF
+          </button>
+        </Dialog>
+      )}
+      {dialog === 'Export G-Code' && show && show.gcode && (
         <Dialog title={dialog} close={close}>
           <Row label="Printer">
             <strong>{s.printer}</strong>
@@ -1007,8 +1031,9 @@ function App() {
             </p>
           )}
           <p>
-            Check the preview, temperatures and machine limits before printing. This file uses generic Marlin
-            start and end commands with homing and relative extrusion. It has no custom leveling routine.
+            {output === 'klipper'
+              ? 'This file uses Klipper with relative extrusion. Confirm that your K1 has the stock START_PRINT and END_PRINT macros, and check temperatures and machine limits before printing.'
+              : 'Check the preview, temperatures and machine limits before printing. This file uses generic Marlin start and end commands with homing and relative extrusion. It has no custom leveling routine.'}
           </p>
           <button className="primary" onClick={() => save('gcode')}>
             <Download />

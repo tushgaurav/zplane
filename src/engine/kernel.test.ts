@@ -145,3 +145,48 @@ test('preset comparison keeps the same estimates without retaining full paths', 
   assert.equal(summary.gcode, '')
   assert.equal(summary.layers.length, 0)
 })
+
+test('Ender-5 Pro uses the taller build volume and Marlin startup', async () => {
+  const s = {
+    ...profile,
+    printer: 'Creality Ender-5 Pro',
+    bed: [220, 220, 300] as Settings['bed'],
+    layerHeight: 0.3,
+  }
+  const result = await runSlice(box(110, 110, 0, 12, 252), s)
+  assert.equal(result.layers.at(-1)?.z, 252)
+  assert.match(result.gcode, /;FLAVOR:Marlin/)
+  assert.match(result.gcode, /^G28$/m)
+  await assert.rejects(runSlice(box(110, 110), { ...s, nozzleTemp: 270 }), /temperature/)
+})
+
+test('K1 uses Klipper macros with the selected temperatures instead of Marlin startup and shutdown', async () => {
+  const s = {
+    ...profile,
+    printer: 'Creality K1',
+    bed: [220, 220, 250] as Settings['bed'],
+    nozzleTemp: 232,
+    bedTemp: 70,
+  }
+  const { gcode } = await runSlice(box(110, 110), s)
+  assert.match(gcode, /;FLAVOR:Klipper/)
+  assert.match(gcode, /^START_PRINT EXTRUDER_TEMP=232 BED_TEMP=70\nG90\nM83/m)
+  assert.match(gcode, /END_PRINT\n$/)
+  assert.doesNotMatch(gcode, /^(?:G28|M84|M190|M109)\b/m)
+  await assert.rejects(runSlice(box(110, 110), { ...s, bedTemp: 110 }), /temperature/)
+})
+
+test('A1 profiles preview real layers without emitting a generic printer file', async () => {
+  for (const [printer, size] of [
+    ['Bambu Lab A1', 256],
+    ['Bambu Lab A1 mini', 180],
+  ] as const) {
+    const s = { ...profile, printer, bed: [size, size, size] as Settings['bed'] }
+    const result = await runSlice(box(size / 2, size / 2), s)
+    assert.ok(result.layers.length && result.seconds && result.grams)
+    assert.equal(result.gcode, '')
+    await assert.rejects(runSlice(box(size - 3, size / 2), s), /build volume/)
+    await assert.rejects(runSlice(box(80, 80), { ...s, nozzle: 0.5 }), /nozzle/)
+    if (size === 180) await assert.rejects(runSlice(box(80, 80), { ...s, bedTemp: 95 }), /temperature/)
+  }
+})
