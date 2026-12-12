@@ -30,6 +30,8 @@ writeFileSync('dist/notices.txt', notices.join('\n\n'))
 const files = readdirSync('dist', { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile() && f.name !== 'sw.js')
   .map((f) => (f.parentPath + '/' + f.name).slice(4))
+  // Social preview images are served to crawlers and aren't used in the offline editor.
+  .filter((path) => !path.startsWith('/og/'))
   .sort()
 const source = readFileSync('scripts/worker.js', 'utf8')
 const hash = createHash('sha256').update(source)
