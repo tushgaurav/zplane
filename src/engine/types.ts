@@ -1,0 +1,47 @@
+/** Single extruder, rectangular bed with a front-left origin. All distances are in mm. */
+export interface Settings {
+  bed: [number, number, number]
+  nozzle: number
+  layerHeight: number
+  walls: number
+  infill: number
+  pattern: 'grid' | 'gyroid' | 'cubic' | 'rectilinear' | 'honeycomb' | 'triangles'
+  supports: boolean
+  brim: boolean
+  speed: number
+  nozzleTemp: number
+  bedTemp: number
+  material: string
+  topLayers?: number
+  bottomLayers?: number
+  supportAngle?: number
+  fan?: number
+  retraction?: number
+  supportStyle?: 'grid' | 'tree'
+  brimWidth?: number
+  travelSpeed?: number
+  skirt?: boolean
+  ironing?: boolean
+  printer?: string
+}
+
+export interface Layer {
+  z: number
+  /** Repeating [x0,y0,x1,y1,role], bed coordinates in mm.
+   * Roles 0 travel, 1 wall, 3 sparse infill, 4 solid, 5 support, 6 adhesion. */
+  segments: Float32Array
+  /** Slicer-provided bead width in mm, one entry per move. */
+  widths: Float32Array
+}
+
+export interface SliceResult {
+  gcode: string
+  seconds: number
+  grams: number
+  meters: number
+  layers: Layer[]
+  warnings: string[]
+}
+
+export type Job = { triangles: Float32Array; settings: Settings; estimatesOnly?: boolean }
+export type Reply = { progress: number } | { result: SliceResult } | { error: string }

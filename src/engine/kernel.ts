@@ -1,0 +1,234 @@
+import { validate } from './validate'
+import { createSlicer, type SliceLayer } from 'three-slicer'
+import type { Layer, Settings, SliceResult } from './types'
+
+const filamentDiameter = 1.75
+const materials = {
+  PLA: { density: 1.24, fan: 100, flow: 12 },
+  PETG: { density: 1.27, fan: 40, flow: 8 },
+  ABS: { density: 1.04, fan: 0, flow: 11 },
+  ASA: { density: 1.07, fan: 10, flow: 10 },
+  TPU: { density: 1.21, fan: 70, flow: 3 },
+  PA: { density: 1.14, fan: 0, flow: 7 },
+}
+
+function properties(material: string) {
+  const id = Object.keys(materials).find((key) => material.toUpperCase().includes(key))
+  return materials[id as keyof typeof materials] ?? materials.PLA
+}
+
+// The WASM kernel takes binary STL with XY relative to the *center* of the bed.
+// Preserve all placements and part-to-part offsets, even on rectangular plates.
+function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
+  const count = points.length / 9
+  if (!Number.isInteger(count) || !count) throw new Error('Add a mesh before slicing.')
+  if (count > 2_000_000) throw new Error('Simplify the plate to fewer than 2 million triangles.')
+  const data = new DataView(new ArrayBuffer(84 + count * 50))
+  data.setUint32(80, count, true)
+  let minZ = Infinity,
+    maxZ = -Infinity
+  for (let i = 0, offset = 96; i < points.length; i += 3) {
+    const x = points[i],
+      y = points[i + 1],
+      z = points[i + 2]
+    if (!Number.isFinite(x + y + z)) throw new Error('The mesh has invalid coordinates.')
+    if (
+      x < -0.001 ||
+      y < -0.001 ||
+      x > width + 0.001 ||
+      y > depth + 0.001 ||
+      z < -0.001 ||
+      z > height + 0.001
+    ) {
+      throw new Error('Move or scale the model to fit the build volume.')
+    }
+    minZ = Math.min(z, minZ)
+    maxZ = Math.max(z, maxZ)
+    data.setFloat32(offset, x - width / 2, true)
+    data.setFloat32(offset + 4, y - depth / 2, true)
+    data.setFloat32(offset + 8, z, true)
+    offset += i % 9 === 6 ? 26 : 12
+  }
+  if (minZ > 0.001) throw new Error('Place the model on the bed before slicing.')
+  return { stl: data.buffer, maxZ }
+}
+
+function parameters(s: Settings, maxZ: number) {
+  const material = properties(s.material)
+  const [bed_width, bed_depth, bed_height] = s.bed
+  const accel = /ender.?3|cr.?10/i.test(s.printer ?? '') ? 500 : 1500
+  return {
+    bed_width,
+    bed_depth,
+    bed_height,
+    auto_center: false,
+    nozzle_diameter: s.nozzle,
+    line_width: s.nozzle * 1.05,
+    layer_height: s.layerHeight,
+    first_layer_height: s.layerHeight,
+    wall_loops: s.walls,
+    top_shell_layers: s.topLayers ?? 4,
+    bottom_shell_layers: s.bottomLayers ?? 3,
+    infill_density: s.infill / 100,
+    sparse_infill_pattern: s.pattern,
+    print_speed: s.speed,
+    first_layer_speed: Math.min(s.speed, 20),
+    travel_speed: s.travelSpeed ?? 150,
+    machine_accel_print: accel,
+    machine_accel_travel: accel,
+    machine_max_accel_xy: accel,
+    machine_max_speed_z: 5,
+    nozzle_temp: Math.round(s.nozzleTemp),
+    bed_temp: Math.round(s.bedTemp),
+    fan_speed: s.fan ?? material.fan,
+    retract_length: s.retraction ?? 0.8,
+    z_hop: maxZ + s.layerHeight + 0.4 <= bed_height ? 0.4 : 0,
+    filament_diameter: filamentDiameter,
+    filament_max_volumetric_speed: [material.flow],
+    brim_width: s.brim ? (s.brimWidth ?? 5) : 0,
+    skirt_loops: s.skirt ? 1 : 0,
+    enable_support: s.supports,
+    support_style: s.supportStyle === 'tree' ? 'tree_lite' : 'grid',
+    support_threshold_angle: s.supportAngle ?? 45,
+    ironing_type: s.ironing ? 'top' : 'none',
+    gcode_flavor: 'marlin',
+    gcode_role_tags: true,
+    use_relative_e_distances: true,
+  }
+}
+
+// Upstream emits travel, wall, sparse, solid, adhesion, support, raft, gap,
+// thin wall, bridge, ironing and prime. Use a stable, smaller set in the UI.
+const roles = [0, 1, 3, 4, 6, 5, 6, 4, 1, 4, 4, 6]
+function preview({ paths, z, widths }: SliceLayer, [width, depth]: Settings['bed']): Layer {
+  const segments = new Float32Array((paths.length / 8) * 5)
+  for (let i = 0, j = 0; i < paths.length; i += 8, j += 5) {
+    segments[j] = paths[i] + width / 2
+    segments[j + 1] = paths[i + 1] + depth / 2
+    segments[j + 2] = paths[i + 4] + width / 2
+    segments[j + 3] = paths[i + 5] + depth / 2
+    segments[j + 4] = roles[paths[i + 3] & 15] ?? 1
+  }
+  return { z: Number(z.toFixed(4)), segments, widths: widths.slice() }
+}
+
+// Replace the kernel's reference preamble (which deliberately skips homing)
+// and finish above the last layer without exceeding the selected build height.
+function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: number, meters: number) {
+  const start = chunks[0].indexOf('; LAYER 0 ')
+  const last = chunks.length - 1
+  const end = chunks[last].lastIndexOf('; end')
+  if (start < 0 || end < 0) throw new Error('No complete printable toolpath was produced.')
+  const nozzle = Math.round(s.nozzleTemp),
+    bed = Math.round(s.bedTemp)
+  const first = chunks[0].slice(start)
+  const approach = /^G0 (X[\d.]+ Y[\d.]+) /m.exec(first)
+  const label = (value: string) => value.replace(/[^a-zA-Z0-9 +._-]/g, '').slice(0, 80)
+  chunks[0] = [
+    '; Generated by Zplane with three-slicer',
+    ';FLAVOR:Marlin',
+    `;TIME:${seconds}`,
+    `;Filament used: ${meters.toFixed(4)}m`,
+    `;Layer height: ${s.layerHeight}`,
+    `;LAYER_COUNT:${layers.length}`,
+    `; ${label(s.printer || 'Marlin')} | ${s.nozzle} mm | ${label(s.material)} | ${s.layerHeight} mm layers`,
+    ...chunks[0]
+      .slice(0, start)
+      .split('\n')
+      .filter((line) => line.startsWith('; ') && !line.includes('no G28')),
+    'G21',
+    'G90',
+    'M83',
+    'M107',
+    `M140 S${bed}`,
+    'M104 S150',
+    ...(bed ? [`M190 S${bed}`] : []),
+    'G28',
+    'G1 Z5 F300',
+    ...(approach ? [`G0 ${approach[1]} F3000`] : []),
+    `M109 S${nozzle}`,
+    'G92 E0',
+    first,
+  ].join('\n')
+  const parkZ = Math.min(s.bed[2], layers.at(-1)!.z + 5).toFixed(3)
+  chunks[last] = [
+    chunks[last].slice(0, end),
+    '; end',
+    ...(s.retraction === 0 ? [] : ['G1 E-0.8 F1500']),
+    `G1 Z${parkZ} F300`,
+    'M104 S0',
+    'M140 S0',
+    'M107',
+    'M400',
+    'M84',
+    '',
+  ].join('\n')
+  return chunks.join('')
+}
+
+export async function runSlice(
+  points: Float32Array,
+  settings: Settings,
+  report = (_progress: number) => {},
+  estimatesOnly = false,
+): Promise<SliceResult> {
+  validate(settings)
+  report(0.01)
+  const { stl, maxZ } = toStl(points, settings.bed)
+  if (maxZ < settings.layerHeight / 2) throw new Error('The model is too thin for this layer height.')
+  if (maxZ / settings.layerHeight > 5000)
+    throw new Error('Choose a taller layer height to stay below 5,000 layers.')
+  const slicer = await createSlicer()
+  const layers: Layer[] = [],
+    chunks: string[] = []
+  let lastProgress = 0,
+    totalSegments = 0
+  try {
+    const result = slicer.slice(stl, parameters(settings, maxZ), {
+      onProgress(done, total) {
+        const percent = Math.floor(5 + (92 * done) / total)
+        if (percent > lastProgress) report((lastProgress = percent) / 100)
+      },
+      onLayer(layer) {
+        // The final callback contains the footer only.
+        // The kernel uses XY travel feed even for vertical moves. Set a
+        // separate 5 mm/s ceiling on pure Z moves for lead-screw machines.
+        if (!estimatesOnly) chunks.push(layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F300'))
+        if (layer.idx < 0 || !layer.paths.length) return
+        totalSegments += layer.paths.length / 8
+        if (totalSegments > 5_000_000)
+          throw new Error('Too many moves for this preview. Increase the layer height or reduce infill.')
+        if (!estimatesOnly) layers.push(preview(layer, settings.bed))
+      },
+    })
+    if (result.error) throw new Error(result.error)
+    const { stats } = result
+    if (stats.over_bed || stats.over_bed_model) {
+      throw new Error(
+        'Toolpaths exceed the build volume. Move the part inward, reduce its size or disable the brim.',
+      )
+    }
+    if (!totalSegments || !(stats.filament_mm > 0) || !(stats.time_estimate > 0)) {
+      throw new Error('No printable layers found. Check the mesh and layer height.')
+    }
+    const meters = stats.filament_mm / 1000
+    const grams = meters * Math.PI * (filamentDiameter / 2) ** 2 * properties(settings.material).density
+    const seconds = Math.round(stats.time_estimate)
+    const gcode = estimatesOnly ? '' : preparePrint(chunks, settings, layers, seconds, meters)
+    report(1)
+    return {
+      gcode,
+      layers,
+      seconds,
+      grams,
+      meters,
+      warnings: (result.warnings ?? []).map((reason) =>
+        reason === 'sparse_infill_pattern_unsupported'
+          ? 'This infill pattern was unavailable. Rectilinear infill was used.'
+          : reason,
+      ),
+    }
+  } finally {
+    slicer.dispose()
+  }
+}

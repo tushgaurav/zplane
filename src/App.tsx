@@ -1,0 +1,1047 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Clock3 as ClockIcon,
+  Box,
+  ChevronDown,
+  ChevronUp,
+  CircleHelp,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  FilePlus2,
+  FolderOpen,
+  Grid2X2,
+  House,
+  Keyboard,
+  Layers,
+  Layers3,
+  LoaderCircle,
+  Maximize,
+  Minus,
+  Mouse,
+  Move,
+  PackageOpen,
+  Pencil,
+  Plus,
+  Redo2,
+  Rotate3D,
+  Save,
+  Settings2,
+  Shapes,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+  Upload,
+  X,
+  ZoomIn,
+  Focus,
+  Pause,
+  Play,
+  ScanLine,
+  Triangle,
+  LayoutGrid,
+} from 'lucide-react'
+import {
+  duration as durationText,
+  initial,
+  demo,
+  arrange,
+  placement,
+  triangles,
+  outside,
+  overlaps,
+  newPart,
+  partId,
+  fmt,
+  type Part,
+  type Project,
+} from './project'
+import { Workspace, type Tool, type View } from './scene'
+import { slice, type SliceResult } from './engine'
+import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
+import { pack, unpack } from './io/serialize'
+import { samples, type Sample } from './models'
+import { MenuItem, IconButton, Dialog, Row } from './controls'
+import { Inspector, PreviewInfo } from './Inspector'
+import { Transform, Compare, tools } from './Tools'
+
+const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
+const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
+const pathDefaults = [false, true, true, true, true, true, true]
+
+function download(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name.replace(/[/\\:*?"<>|]/g, '-')
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+function App() {
+  const [p, setProject] = useState(demo)
+  const [past, setPast] = useState<Project[]>([]),
+    [future, setFuture] = useState<Project[]>([])
+  const [selected, setSelected] = useState<string | undefined>(p.parts[0]?.id)
+  const [tool, setTool] = useState<Tool>('select')
+  const [popup, setPopup] = useState(''),
+    [dialog, setDialog] = useState(''),
+    [toast, setToast] = useState('')
+  const [coords, setCoords] = useState([0, 0])
+  const [zoom, setZoom] = useState(100),
+    [grid, setGrid] = useState(true),
+    [overhangs, setOverhangs] = useState(false)
+  const [drag, setDrag] = useState(false),
+    [sheet, setSheet] = useState(false),
+    [saved, setSaved] = useState('Local project')
+  const [gpuError, setGpuError] = useState(false)
+  const [loaded, setLoaded] = useState(false),
+    [working, setWorking] = useState(''),
+    [progress, setProgress] = useState(0)
+  const [result, setResult] = useState<SliceResult>(),
+    [preview, setPreview] = useState(false),
+    [layer, setLayer] = useState(1)
+  const [paths, setPaths] = useState(pathDefaults),
+    [solo, setSolo] = useState(false),
+    [playing, setPlaying] = useState(false)
+  const job = useRef<AbortController | null>(null),
+    view = useRef<Workspace | null>(null)
+  const host = useRef<HTMLDivElement>(null),
+    cube = useRef<HTMLCanvasElement>(null),
+    axes = useRef<HTMLCanvasElement>(null)
+  const file = useRef<HTMLInputElement>(null),
+    lastProject = useRef(p)
+  const s = p.settings,
+    visible = p.parts.filter((q) => !q.hidden)
+  const part = visible.find((q) => q.id === selected) ?? visible[0]
+  const size = part ? placement(part).size : []
+  const show = preview && result
+  const violation = visible.find((q) => outside(q, s.bed))
+  const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
+  const issue = violation ? 'Outside build volume' : collision ? 'Objects may overlap' : ''
+  const pristine =
+    p.parts.length === 1 &&
+    part?.sample === 'helix' &&
+    p.name === 'Helix Vase' &&
+    part.x === 0 &&
+    part.y === 0 &&
+    part.scale.every((n) => n === 1) &&
+    part.rotation.every((n) => !n)
+  const menu = (name: string) => setPopup(popup === name ? '' : name)
+  const modal = (name: string) => {
+    setDialog(name)
+    setPopup('')
+  }
+  const close = () => {
+    setDialog('')
+    setPopup('')
+  }
+  const fail = (e: unknown) => setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
+  const resetSlice = () => {
+    job.current?.abort()
+    setWorking('')
+    setPlaying(false)
+    setResult(undefined)
+    setPreview(false)
+  }
+  const change = (patch: Partial<Project>, id?: string) => {
+    const prev = lastProject.current
+    const next = { ...prev, ...patch }
+    if (patch.parts || patch.settings) resetSlice()
+    setPast((a) => [...a.slice(-39), prev])
+    setFuture([])
+    setProject(next)
+    lastProject.current = next
+    if (id) setSelected(id)
+    setPopup('')
+  }
+  const patchPart = (id: string, patch: Partial<Part>) =>
+    change({ parts: lastProject.current.parts.map((q) => (q.id === id ? { ...q, ...patch } : q)) }, id)
+  const history = (forward: boolean) => {
+    const next = (forward ? future : past).at(-1)
+    if (!next) return
+    resetSlice()
+    setPopup('')
+    setTool('select')
+    setPast(forward ? [...past, p] : past.slice(0, -1))
+    setFuture(forward ? future.slice(0, -1) : [...future, p])
+    lastProject.current = next
+    setProject(next)
+    setSelected(next.parts.find((q) => !q.hidden)?.id)
+  }
+  const home = () => view.current?.view('home')
+  const replace = (next: Project) => {
+    change(next, next.parts[0]?.id)
+    setTool('select')
+    close()
+    setSheet(false)
+    home()
+  }
+  function add(parts: Part[]) {
+    const fresh = pristine || !p.parts.length
+    const list = arrange([...(fresh ? [] : p.parts), ...parts], s.bed)
+    const name = fresh ? parts[0]?.name.replace(/\.(obj|stl|3mf)$/i, '') || 'Untitled' : p.name
+    change({ name, parts: list }, parts[0].id)
+    setTool('select')
+    close()
+    setSheet(false)
+    home()
+    if (list.some((a) => outside(a, s.bed)))
+      setToast('Some objects are outside the bed. Use Scale to fit them.')
+  }
+  async function load(files: FileList | null) {
+    if (!files?.length || working) return
+    const list = Array.from(files)
+    if (file.current) file.current.value = ''
+    setWorking('Importing')
+    close()
+    try {
+      if (list.some((f) => /\.zplane$/i.test(f.name))) {
+        if (list.length !== 1) throw Error('Open one Zplane project at a time.')
+        replace(unpack(await loadProject(list[0])))
+      } else {
+        const parts = []
+        for (const f of list) parts.push(newPart(f.name, await importModel(f)))
+        add(parts)
+      }
+    } catch (e) {
+      fail(e)
+    } finally {
+      setWorking('')
+    }
+  }
+  function sample(m: Sample) {
+    const next = initial(m)
+    replace({
+      ...next,
+      settings: { ...s, supports: m.id === 'knot' || s.supports },
+      price: p.price,
+      color: p.color,
+    })
+  }
+  const openFile = () => {
+    file.current?.click()
+    close()
+  }
+  const save = (ext: string) => {
+    close()
+    try {
+      const blob =
+        ext === 'zplane'
+          ? saveProject(pack(p))
+          : ext === 'gcode'
+            ? new Blob([result!.gcode], { type: 'text/plain' })
+            : ext === '3mf'
+              ? export3MF(triangles(p.parts))
+              : exportSTL(triangles(p.parts))
+      download(blob, p.name + '.' + ext)
+    } catch (e) {
+      fail(e)
+    }
+  }
+  function pickTool(t: Tool) {
+    if (!part) return
+    setSelected(part.id)
+    setTool(t)
+    setPopup('')
+    setSheet(false)
+  }
+  function duplicate() {
+    if (!part) return
+    const copy = { ...part, id: partId(), name: part.name.replace(/ copy( \d+)?$/, '') + ' copy' }
+    const parts = arrange([...p.parts, copy], s.bed)
+    change({ parts }, copy.id)
+    setTool('select')
+    if (parts.some((a) => outside(a, s.bed))) setToast('Copies need more space. Scale the objects to fit.')
+  }
+  function remove(id = part?.id) {
+    if (!id) return
+    const parts = p.parts.filter((a) => a.id !== id)
+    change({ parts }, parts.find((a) => !a.hidden)?.id)
+    setTool('select')
+  }
+  const auto = () => {
+    const parts = arrange(p.parts, s.bed)
+    change({ parts })
+    setTool('select')
+    if (parts.some((a) => !a.hidden && outside(a, s.bed)))
+      setToast('The objects need more space. Try scaling them down.')
+  }
+  const prepare = () => {
+    setPreview(false)
+    setPlaying(false)
+    setPopup('')
+    setSheet(false)
+  }
+  const run = async () => {
+    if (!part || working || gpuError || !loaded) return
+    if (violation) {
+      setSelected(violation.id)
+      setTool('scale')
+      setSheet(false)
+      setToast('Fit the highlighted object to the bed before slicing.')
+      return
+    }
+    close()
+    setToast('')
+    setTool('select')
+    setSheet(false)
+    if (result) {
+      setPreview(true)
+      return
+    }
+    const abort = new AbortController()
+    job.current = abort
+    setWorking('Slicing plate')
+    setProgress(0)
+    try {
+      const r = await slice(triangles(p.parts, s.bed), s, setProgress, abort.signal)
+      if (abort.signal.aborted) return
+      setResult(r)
+      setLayer(r.layers.length)
+      setPreview(true)
+      setSolo(false)
+      setPaths(pathDefaults)
+    } catch (e) {
+      if (!abort.signal.aborted) fail(e)
+    } finally {
+      if (job.current === abort) {
+        job.current = null
+        setWorking('')
+      }
+    }
+  }
+  const compare = () => {
+    if (!part || violation) {
+      setToast('Place a model inside the build volume first.')
+      return
+    }
+    modal('Compare presets')
+  }
+  const primary = () => (show ? modal('Export G-code') : run())
+  useEffect(() => {
+    if (!host.current || !cube.current || !axes.current) return
+    let workspace: Workspace
+    try {
+      workspace = new Workspace(host.current, cube.current, axes.current, {
+        select: (id) => {
+          if (id) setSelected(id)
+          else setTool('select')
+        },
+        moved: (q) => {
+          patchPart(q.id, q)
+          setTool((t) => (t === 'face' ? 'select' : t))
+        },
+        zoom: setZoom,
+        inspect: (id, x, y) => {
+          setSelected(id)
+          setCoords([Math.min(x, innerWidth - 210), Math.min(y, innerHeight - 250)])
+          setPopup('context')
+        },
+      })
+    } catch (e) {
+      console.error(e)
+      setGpuError(true)
+      return
+    }
+    view.current = workspace
+    return () => workspace.dispose()
+  }, [])
+  useEffect(
+    () =>
+      view.current?.update({
+        project: p,
+        selected,
+        tool,
+        grid,
+        overhangs,
+        preview: show || undefined,
+        layer,
+        paths,
+        solo,
+      }),
+    [p, selected, tool, grid, overhangs, show, layer, paths, solo],
+  )
+  useEffect(() => {
+    restore()
+      .then((data) => {
+        if (!data || lastProject.current !== p) return
+        const saved = unpack(data)
+        setProject(saved)
+        lastProject.current = saved
+        setSelected(saved.parts.find((a) => !a.hidden)?.id)
+      })
+      .catch(() => setSaved('Recovery unavailable'))
+      .finally(() => setLoaded(true))
+  }, [])
+  useEffect(() => {
+    if (!loaded) return
+    setSaved('Saving…')
+    let pending = true
+    const saveNow = () => {
+      if (!pending) return
+      pending = false
+      autosave(pack(p))
+        .then(() => {
+          if (lastProject.current === p) setSaved('Saved locally')
+        })
+        .catch(() => setSaved('Save failed · download project'))
+    }
+    const timer = setTimeout(saveNow, 350)
+    const onHide = () => {
+      if (document.hidden) saveNow()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onHide)
+    }
+  }, [loaded, p])
+  useEffect(() => {
+    if (!toast) return
+    const id = setTimeout(() => setToast(''), 4700)
+    return () => clearTimeout(id)
+  }, [toast])
+  useEffect(() => {
+    if (!playing || !result) return
+    if (layer >= result.layers.length) {
+      setPlaying(false)
+      return
+    }
+    const id = setTimeout(() => setLayer((n) => n + 1), 50)
+    return () => clearTimeout(id)
+  }, [playing, layer, result])
+  useEffect(() => {
+    const outside = (e: PointerEvent) => {
+      if (!(e.target as Element).closest('[data-menu]')) setPopup('')
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as Element).matches('input,textarea,select') || dialog) return
+      const k = e.key.toLowerCase()
+      if (k === 'escape') {
+        if (working) job.current?.abort()
+        else if (popup) setPopup('')
+        else if (sheet) setSheet(false)
+        else if (show) prepare()
+        else pickTool('select')
+        return
+      }
+      if (working) return
+      if (e.metaKey || e.ctrlKey) {
+        if (k === 's') save('zplane')
+        else if (k === 'o') openFile()
+        else if (k === 'z') history(e.shiftKey)
+        else if (k === 'y') history(true)
+        else if (k === 'd' && !show) duplicate()
+        else if (k === 'enter') primary()
+        else return
+        e.preventDefault()
+        return
+      }
+      if (k === '?') modal('Workspace guide')
+      if (k === 'f') home()
+      if (k === '.') view.current?.focus()
+      if (k === '+' || k === '=') view.current?.zoom(1.2)
+      if (k === '-') view.current?.zoom(1 / 1.2)
+      if (show) {
+        if (k === 'arrowup' || k === 'arrowdown') {
+          e.preventDefault()
+          setLayer((n) => Math.max(1, Math.min(show.layers.length, n + (k === 'arrowup' ? 1 : -1))))
+        }
+        return
+      }
+      if (k === 'delete' || k === 'backspace') {
+        e.preventDefault()
+        remove()
+      }
+      if (k === 'a') auto()
+      const active = tools.find((t) => t[3].toLowerCase() === k)
+      if (active) pickTool(active[0])
+    }
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('keydown', onKey)
+    }
+  })
+  const togglePlay = () => {
+    if (show && layer === show.layers.length) setLayer(1)
+    setPlaying(!playing)
+  }
+  return (
+    <div
+      className="app"
+      onDragOver={(e) => {
+        e.preventDefault()
+        if (!working && !dialog) setDrag(true)
+      }}
+      onDragLeave={(e) => {
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDrag(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDrag(false)
+        if (!dialog) load(e.dataTransfer.files)
+      }}
+    >
+      <input
+        hidden
+        multiple
+        type="file"
+        ref={file}
+        accept=".stl,.obj,.3mf,.zplane"
+        onChange={(e) => load(e.target.files)}
+      />
+      <header className="navbar">
+        <div className="brand">
+          <img alt="" src="/mark.svg" />
+          <span>zplane</span>
+        </div>
+        <i className="divider" />
+        <div className="relative project" data-menu>
+          <button
+            className="title"
+            aria-label="Project menu"
+            aria-expanded={popup === 'project'}
+            onClick={() => menu('project')}
+          >
+            <span>{p.name}</span>
+            <ChevronDown />
+          </button>
+          {popup === 'project' && (
+            <div className="floating menu pop">
+              <MenuItem
+                icon={FilePlus2}
+                label="New project"
+                onClick={() => replace({ ...p, name: 'Untitled', parts: [] })}
+              />
+              <MenuItem icon={FolderOpen} label="Open file…" shortcut={key + 'O'} onClick={openFile} />
+              <MenuItem icon={Shapes} label="Sample library" onClick={() => modal('Sample library')} />
+              <hr />
+              <MenuItem icon={Pencil} label="Rename project" onClick={() => modal('Rename project')} />
+              <MenuItem
+                icon={Save}
+                label="Save project"
+                shortcut={key + 'S'}
+                onClick={() => save('zplane')}
+              />
+              <hr />
+              <MenuItem
+                icon={Download}
+                label="Export plate as STL"
+                disabled={!part}
+                onClick={() => save('stl')}
+              />
+              <MenuItem
+                icon={Download}
+                label="Export plate as 3MF"
+                disabled={!part}
+                onClick={() => save('3mf')}
+              />
+            </div>
+          )}
+        </div>
+        <nav>
+          <button aria-pressed={!show} onClick={prepare}>
+            <Box />
+            Prepare
+          </button>
+          <button aria-pressed={!!show} disabled={!part || gpuError} onClick={() => run()}>
+            <Layers />
+            Preview
+          </button>
+        </nav>
+        <div className="actions">
+          <IconButton
+            icon={Undo2}
+            label="Undo"
+            shortcut={key + 'Z'}
+            disabled={!past.length}
+            onClick={() => history(false)}
+          />
+          <IconButton
+            icon={Redo2}
+            label="Redo"
+            shortcut={key + '⇧Z'}
+            disabled={!future.length}
+            onClick={() => history(true)}
+          />
+          <i className="divider" />
+          <button className="secondary import" onClick={openFile} aria-label="Import model">
+            <Upload />
+            <span>Import</span>
+          </button>
+          <IconButton
+            label="Workspace guide"
+            shortcut="?"
+            icon={CircleHelp}
+            onClick={() => modal('Workspace guide')}
+          />
+        </div>
+      </header>
+      <main>
+        <div className="stage">
+          <div ref={host} className={'viewport ' + tool} aria-label="3D build plate" />
+          <div className="object-anchor" data-menu>
+            <button
+              className="floating object-toggle"
+              aria-expanded={popup === 'objects'}
+              onClick={() => menu('objects')}
+            >
+              <Layers3 />
+              Objects <span>{p.parts.length}</span>
+              <ChevronDown />
+            </button>
+            {popup === 'objects' && (
+              <section className="floating menu object-list pop">
+                {p.parts.map((q) => (
+                  <div key={q.id} className={'object-row ' + (q.id === part?.id ? 'chosen' : '')}>
+                    <button
+                      onClick={() => {
+                        if (q.hidden) patchPart(q.id, { hidden: false })
+                        setSelected(q.id)
+                        setPopup('')
+                      }}
+                    >
+                      <Box />
+                      {q.name}
+                    </button>
+                    <IconButton
+                      label={q.hidden ? 'Show model' : 'Hide model'}
+                      icon={q.hidden ? EyeOff : Eye}
+                      onClick={() => patchPart(q.id, { hidden: !q.hidden })}
+                    />
+                    <IconButton label="Remove model" icon={Trash2} onClick={() => remove(q.id)} />
+                  </div>
+                ))}
+                {p.parts.length > 0 && <hr />}
+                <MenuItem label="Import model" icon={Plus} onClick={openFile} />
+                <MenuItem label="Sample library" icon={Shapes} onClick={() => modal('Sample library')} />
+              </section>
+            )}
+          </div>
+          <canvas
+            className="cube"
+            width={300}
+            height={300}
+            ref={cube}
+            title="Click a face to align the camera"
+          />
+          <canvas className="axes" width={240} height={240} ref={axes} />
+          {!show && (
+            <div className="tool-anchor">
+              <div className="floating toolbar">
+                {tools.map(([t, label, Icon, k]) => (
+                  <IconButton
+                    key={t}
+                    label={label}
+                    icon={Icon}
+                    active={t === tool || (t === 'rotate' && tool === 'face')}
+                    side="right"
+                    disabled={!part}
+                    shortcut={k}
+                    onClick={() => pickTool(t === tool ? 'select' : t)}
+                  />
+                ))}
+                <hr />
+                <IconButton
+                  label="Auto arrange"
+                  icon={LayoutGrid}
+                  shortcut="A"
+                  disabled={!part}
+                  side="right"
+                  onClick={auto}
+                />
+                <IconButton
+                  label="Duplicate"
+                  icon={Copy}
+                  shortcut={key + 'D'}
+                  disabled={!part}
+                  side="right"
+                  onClick={duplicate}
+                />
+                <hr />
+                <IconButton
+                  label="Delete"
+                  icon={Trash2}
+                  shortcut="⌫"
+                  disabled={!part}
+                  side="right"
+                  onClick={() => remove()}
+                />
+              </div>
+              {tool !== 'select' && part && (
+                <Transform
+                  layFlat={() => pickTool('face')}
+                  part={part}
+                  tool={tool}
+                  bed={s.bed}
+                  change={(patch) => patchPart(part.id, patch)}
+                  close={() => pickTool('select')}
+                />
+              )}
+            </div>
+          )}
+          {popup === 'context' && (
+            <div data-menu className="floating menu context pop" style={{ left: coords[0], top: coords[1] }}>
+              {tools.slice(1).map(([t, label, Icon, k]) => (
+                <MenuItem key={t} label={label} icon={Icon} shortcut={k} onClick={() => pickTool(t)} />
+              ))}
+              <hr />
+              <MenuItem icon={Copy} label="Duplicate" shortcut={key + 'D'} onClick={duplicate} />
+              <MenuItem danger icon={Trash2} label="Delete" onClick={() => remove()} />
+            </div>
+          )}
+          {gpuError && (
+            <div className="empty floating">
+              <TriangleAlert />
+              <h2>3D view unavailable</h2>
+              <p>Enable WebGL 2 and hardware acceleration, then reload to view the plate.</p>
+              <button className="secondary" onClick={() => location.reload()}>
+                Reload
+              </button>
+            </div>
+          )}
+          {!part && !gpuError && (
+            <div className="empty floating">
+              <PackageOpen />
+              <h2>{p.parts.length ? 'All objects hidden' : 'Add a model'}</h2>
+              <p>
+                {p.parts.length
+                  ? 'Show an object to continue editing.'
+                  : 'Drop an STL, OBJ or 3MF onto the plate.'}
+              </p>
+              <button
+                className="primary"
+                onClick={() =>
+                  p.parts.length
+                    ? change({ parts: p.parts.map((q) => ({ ...q, hidden: false })) })
+                    : openFile()
+                }
+              >
+                {p.parts.length ? 'Show all' : 'Choose a file'}
+              </button>
+              <button onClick={() => modal('Sample library')}>Browse samples</button>
+            </div>
+          )}
+          {show && (
+            <div className="floating layer-control">
+              <IconButton
+                label={playing ? 'Pause' : 'Play layers'}
+                icon={playing ? Pause : Play}
+                side="top"
+                onClick={togglePlay}
+              />
+              <strong>
+                Layer {layer} <small>/ {show.layers.length}</small>
+              </strong>
+              <input
+                type="range"
+                aria-label="Layer"
+                min={1}
+                max={show.layers.length}
+                value={layer}
+                onChange={(e) => {
+                  setPlaying(false)
+                  setLayer(+e.target.value)
+                }}
+              />
+              <small>{show.layers[layer - 1]?.z} mm</small>
+              <IconButton
+                label="Isolate layer"
+                icon={ScanLine}
+                side="top"
+                active={solo}
+                onClick={() => setSolo(!solo)}
+              />
+            </div>
+          )}
+          <div className="view-tools" data-menu>
+            <div className="floating zoom">
+              <IconButton
+                label="Zoom out"
+                icon={Minus}
+                side="top"
+                onClick={() => view.current?.zoom(1 / 1.2)}
+              />
+              <button className="percent" title="Reset zoom" onClick={() => view.current?.zoom(0)}>
+                {zoom}%
+              </button>
+              <IconButton label="Zoom in" icon={Plus} side="top" onClick={() => view.current?.zoom(1.2)} />
+              <i className="divider" />
+              <IconButton label="Reset view" icon={Maximize} shortcut="F" side="top" onClick={home} />
+            </div>
+            <div className="relative">
+              <IconButton
+                className="floating view-btn"
+                label="View options"
+                icon={Settings2}
+                side="top"
+                active={popup === 'view' || overhangs}
+                onClick={() => menu('view')}
+              />
+              {popup === 'view' && (
+                <div className="floating menu pop view-menu">
+                  <MenuItem
+                    icon={Focus}
+                    disabled={!part}
+                    label="Frame object"
+                    shortcut="."
+                    onClick={() => {
+                      view.current?.focus()
+                      setPopup('')
+                    }}
+                  />
+                  <MenuItem icon={Grid2X2} label="Bed grid" checked={grid} onClick={() => setGrid(!grid)} />
+                  {!show && (
+                    <MenuItem
+                      icon={Triangle}
+                      label="Overhangs over 45°"
+                      checked={overhangs}
+                      onClick={() => setOverhangs(!overhangs)}
+                    />
+                  )}
+                  <hr />
+                  {views.map((v, i) => (
+                    <MenuItem
+                      key={v}
+                      label={v[0].toUpperCase() + v.slice(1) + ' view'}
+                      icon={i ? Box : House}
+                      onClick={() => {
+                        view.current?.view(v)
+                        setPopup('')
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+          {issue && !show && (
+            <button
+              className="warning floating"
+              onClick={() => {
+                if (violation) {
+                  setSelected(violation.id)
+                  setTool('scale')
+                } else auto()
+              }}
+            >
+              <TriangleAlert />
+              {issue} · {violation ? 'Scale' : 'Arrange'}
+            </button>
+          )}
+        </div>
+        <footer className="status">
+          {part && (
+            <>
+              <Box />
+              <strong>{part.name}</strong>
+              <i className="divider" />
+              <span>{size.map((n) => fmt(n)).join(' × ')} mm</span>
+            </>
+          )}
+          <div>
+            <span className={'dot ' + (saved === 'Saved locally' ? '' : 'waiting')} />
+            {saved}
+          </div>
+        </footer>
+        <aside className={sheet ? 'expanded' : ''}>
+          <button className="sheet-toggle" onClick={() => setSheet(!sheet)}>
+            {show ? (
+              <>
+                <ClockIcon />
+                {durationText(show.seconds)} · {fmt(show.grams)} g
+              </>
+            ) : (
+              <>
+                <Settings2 />
+                {s.material} · {s.layerHeight} mm · {s.infill}%
+              </>
+            )}
+            {sheet ? <ChevronDown /> : <ChevronUp />}
+          </button>
+          <div className="scroll" key={show ? 'preview' : 'prepare'}>
+            {show ? (
+              <PreviewInfo p={p} result={show} paths={paths} setPaths={setPaths} compare={compare} />
+            ) : (
+              <Inspector project={p} change={change} compare={compare} />
+            )}
+          </div>
+          <div className="slice-action">
+            <button
+              className="primary slice"
+              disabled={!part || !!working || gpuError || !loaded}
+              onClick={primary}
+            >
+              {show ? <Download /> : <Layers />}
+              {show ? 'Export G-code' : 'Slice plate'}
+              <kbd>{key}↵</kbd>
+            </button>
+          </div>
+        </aside>
+        {sheet && <button className="scrim" aria-label="Hide settings" onClick={() => setSheet(false)} />}
+      </main>
+      {dialog === 'Sample library' && (
+        <Dialog title={dialog} close={close} wide>
+          <div className="samples">
+            {samples.map((m) => (
+              <button key={m.id} onClick={() => sample(m)}>
+                <img src={'/samples/' + m.id + '.png'} alt="" />
+                <strong>{m.name}</strong>
+              </button>
+            ))}
+          </div>
+          <p>
+            Open a sample on a fresh plate with your current printer and filament. Undo to return to this
+            plate.
+          </p>
+        </Dialog>
+      )}
+      {dialog === 'Rename project' && (
+        <Dialog title={dialog} close={close}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const name = String(new FormData(e.currentTarget).get('title')).trim()
+              if (name) {
+                change({ name })
+                close()
+              }
+            }}
+          >
+            <input
+              aria-label="Project name"
+              name="title"
+              defaultValue={p.name}
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              required
+              maxLength={80}
+            />
+            <button className="primary">Rename</button>
+          </form>
+        </Dialog>
+      )}
+      {dialog === 'Workspace guide' && (
+        <Dialog title={dialog} close={close}>
+          <p>
+            Drop an STL, OBJ or 3MF file onto the plate. The first import replaces the starter vase. Open the
+            project menu to save your work or try a sample.
+          </p>
+          {(
+            [
+              [Mouse, 'Orbit', 'Drag'],
+              [Move, 'Pan', 'Shift + drag'],
+              [ZoomIn, 'Zoom', 'Scroll or pinch'],
+              [Box, 'Align view', 'Click a cube face'],
+              [Focus, 'Frame object', 'Double-click or .'],
+              [House, 'Reset view', 'F'],
+              [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
+              [LayoutGrid, 'Auto arrange', 'A'],
+              [Keyboard, 'Slice or export', key + 'Enter'],
+            ] as const
+          ).map(([Icon, label, hint]) => (
+            <Row key={label} icon={Icon} label={label}>
+              <kbd>{hint}</kbd>
+            </Row>
+          ))}
+          <p>
+            Files and slices stay on this device. The last project is saved in this browser. Save a .zplane
+            file for a portable backup.
+          </p>
+          {import.meta.env.PROD && (
+            <p>
+              Uses{' '}
+              <a href="https://github.com/kimgh06/Three_Slicer" target="_blank" rel="noreferrer">
+                three-slicer
+              </a>{' '}
+              ·{' '}
+              <a href="/notices.txt" target="_blank" rel="noreferrer">
+                Third-party notices
+              </a>
+            </p>
+          )}
+          <button className="secondary full" onClick={() => modal('Sample library')}>
+            <Shapes />
+            Sample library
+          </button>
+        </Dialog>
+      )}
+      {dialog === 'Compare presets' && (
+        <Compare
+          project={p}
+          close={close}
+          choose={(settings) => {
+            change({ settings })
+            close()
+            setToast('Preset applied')
+          }}
+        />
+      )}
+      {dialog === 'Export G-code' && show && (
+        <Dialog title={dialog} close={close}>
+          <Row label="Printer">
+            <strong>{s.printer}</strong>
+          </Row>
+          <Row label="Build volume">
+            <strong>{s.bed.join(' × ')} mm</strong>
+          </Row>
+          <Row label="Nozzle">
+            <strong>
+              {s.nozzle} mm · {s.nozzleTemp} °C
+            </strong>
+          </Row>
+          <Row label="Bed">
+            <strong>{s.bedTemp} °C</strong>
+          </Row>
+          {collision && (
+            <p className="caution">
+              Object bounds overlap. Intersecting models may merge. Check the layer preview before printing.
+            </p>
+          )}
+          <p>
+            Check the preview, temperatures and machine limits before printing. This file uses generic Marlin
+            start and end commands with homing and relative extrusion. It has no custom leveling routine.
+          </p>
+          <button className="primary" onClick={() => save('gcode')}>
+            <Download />
+            Download G-code · {fmt(show.gcode.length / 1e6)} MB
+          </button>
+        </Dialog>
+      )}
+      {working && (
+        <div className="blocking">
+          <div className="floating progress">
+            <LoaderCircle />
+            <h3>{working}…</h3>
+            {working !== 'Importing' && (
+              <>
+                <strong>{Math.round(progress * 100)}%</strong>
+                <div className="bar">
+                  <i style={{ width: progress * 100 + '%' }} />
+                </div>
+                <button className="secondary" onClick={() => job.current?.abort()}>
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+      {drag && (
+        <div className="drop">
+          <Upload />
+          <h2>Drop to open</h2>STL, OBJ, 3MF or Zplane project
+        </div>
+      )}
+      {toast && (
+        <button className="toast" role="status" onClick={() => setToast('')}>
+          {toast}
+          <X />
+        </button>
+      )}
+    </div>
+  )
+}
+export default App
