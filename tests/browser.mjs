@@ -246,6 +246,182 @@ try {
   assert.equal(bambu.buffer.subarray(0, 2).toString(), 'PK')
   await btn('Prepare').click()
   console.log('Printer logos, build volumes, K1 macros and Bambu Studio handoff OK')
+  // Model tools. Each one runs in a worker and replaces the selected object in one undo step.
+  const tool = async (name) => {
+    await btn('Model Tools').click()
+    await page.locator('.action-menu .menuitem').filter({ hasText: name }).click()
+  }
+  const objects = () => page.locator('.object-toggle span').innerText()
+  const upload = (name, data) =>
+    page
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({ name, mimeType: 'application/octet-stream', buffer: data })
+  const block = (x, y, w, d, h, inverted) => {
+    const v = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [x + (i & 1 ? w : 0), y + (i & 2 ? d : 0), i & 4 ? h : 0])
+    const faces = [
+      0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7,
+      5,
+    ]
+    const out = []
+    for (let i = 0; i < 36; i += 3) {
+      const [a, b, c] = faces.slice(i, i + 3)
+      out.push(...v[a], ...v[inverted ? c : b], ...v[inverted ? b : c])
+    }
+    return out
+  }
+  const stlFile = (points) => {
+    const data = Buffer.alloc(84 + (points.length / 9) * 50)
+    data.writeUInt32LE(points.length / 9, 80)
+    points.forEach((n, i) => data.writeFloatLE(n, 84 + Math.floor(i / 9) * 50 + 12 + (i % 9) * 4))
+    return data
+  }
+  await project('Sample Library')
+  await btn('Spur Gear').click()
+  await page.keyboard.press('p')
+  const check = page.getByRole('dialog', { name: 'Print Check' })
+  await check.locator('.analysis-checks').waitFor()
+  assert.match(await check.innerText(), /All edges have two adjacent triangles/)
+  assert.match(await check.innerText(), /Fits the build volume/)
+  await check.getByRole('button', { name: 'Auto Orient' }).click()
+  const orient = page.getByRole('dialog', { name: 'Auto Orient' })
+  await orient.locator('.analysis-table').waitFor()
+  assert.ok(await btn('Apply Orientation').isDisabled(), 'A flat gear should already rank first')
+  // Standing the gear on its teeth is lower, but it must never outrank a flat base.
+  for (const goal of ['Less Overhang', 'More Contact', 'Lower Height']) {
+    await orient.getByLabel('Orientation Goal').selectOption(goal)
+    const chosen = orient.locator('.analysis-table button[aria-pressed=true] span')
+    assert.notEqual(await chosen.nth(2).innerText(), '0', goal + ' picked an orientation without bed contact')
+  }
+  await btn('Cancel').click()
+  await shot('tools')
+  await tool('Cut')
+  await page.locator('.edit-stage canvas').waitFor()
+  await set('Cut height', '4')
+  await btn('Apply Cut').click()
+  await page.locator('.edit-panel').waitFor({ state: 'hidden', timeout: 30000 })
+  assert.equal(await objects(), '2')
+  assert.match(await page.locator('.status').innerText(), /Lower.*× 4 mm/s)
+  await btn('Undo').click()
+  assert.equal(await objects(), '1')
+  await project('New Project')
+  await page.locator('.empty').waitFor()
+  await upload('pair.stl', stlFile([...block(0, 0, 20, 20, 10), ...block(30, 4, 12, 12, 25, true)]))
+  await page.locator('.empty').waitFor({ state: 'hidden' })
+  await tool('Mesh Repair')
+  const repair = page.getByRole('dialog', { name: 'Mesh Repair' })
+  await repair.locator('.edit-summary').waitFor()
+  assert.match(await repair.innerText(), /Faces reoriented\s*12/)
+  await btn('Apply Repair').click()
+  await tool('Mesh Repair')
+  await repair.getByText('No Repairs Needed').waitFor()
+  await btn('Done').click()
+  await tool('Split to Objects')
+  await page.getByText('2 Separate Shells').waitFor()
+  await btn('Split Objects').click()
+  assert.equal(await objects(), '2')
+  console.log('Print Check, Auto Orient, Cut, Mesh Repair and Split OK')
+  await project('Sample Library')
+  await btn('Calibration Cube').click()
+  await page.keyboard.press('.')
+  await page.waitForFunction(() => parseInt(document.querySelector('.percent').textContent) > 300)
+  await page.keyboard.press('d')
+  await sw('Snap to vertices').click()
+  await page.mouse.click(px - 60, py - 10)
+  await page.mouse.click(px + 70, py + 20)
+  await page.locator('.ruler-axes').waitFor()
+  assert.match(await page.locator('.measure-panel').innerText(), /^Measure\s+\d+\.\d\d mm\s+X \d/)
+  await shot('measure')
+  await btn('Close Measurement').click()
+  await btn('Expert Settings').click()
+  await page.getByLabel('Seam position', { exact: true }).selectOption('Aligned')
+  await set('Z-hop', '0.6')
+  await btn('Apply Settings').click()
+  await btn('Saved Presets').click()
+  await page.getByRole('textbox').fill('Aligned Seam')
+  await btn('Save Preset').click()
+  const preset = await dl(() => btn('Export JSON').click())
+  assert.equal(preset.name, 'Aligned Seam.zplane-preset.json')
+  assert.deepEqual(JSON.parse(preset.buffer.toString()).settings.expert, { seam: 'Aligned', zHop: 0.6 })
+  await btn('Close').click()
+  await btn('Expert Settings').click()
+  await btn('Reset Overrides').click()
+  await btn('Apply Settings').click()
+  assert.equal(await page.locator('.process-actions .edited').count(), 0)
+  await btn('Saved Presets').click()
+  await btn('Apply Preset').click()
+  assert.equal(await page.locator('.process-actions .edited').count(), 1)
+  await btn('Saved Presets').click()
+  await btn('Already Applied').waitFor()
+  await btn('Close').click()
+  console.log('Measure, expert settings and saved presets OK')
+  await page.keyboard.press('l')
+  await btn('Save Current').click()
+  await page.getByRole('textbox').fill('Cube Reference')
+  await btn('Save Copy').click()
+  await page.locator('.library-items article img').evaluate((img) => img.decode())
+  await shot('library')
+  await btn('Close').click()
+  await project('New Project')
+  await page.locator('.empty').waitFor()
+  await page.waitForTimeout(700)
+  await page.reload()
+  await page.locator('.empty').waitFor()
+  await page.keyboard.press('l')
+  await btn('Open Cube Reference').click()
+  await page.locator('.empty').waitFor({ state: 'hidden' })
+  assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
+  assert.equal(await page.locator('.process-actions .edited').count(), 1)
+  await page.keyboard.press('l')
+  await btn('Delete Cube Reference').click()
+  await btn('Delete Copy').click()
+  await page.getByText('Keep a Copy of Your Plate').waitFor()
+  await btn('Close').click()
+  console.log('Project library OK')
+  // A third-party file with a start-up purge line, slicer tags and a spiral top.
+  const loop = (x, y, extra = () => '') =>
+    [0, 1, 2, 3].map((i) => `G1 X${x + (i < 2 ? 20 : 0)} Y${y + (i % 3 ? 20 : 0)}${extra(i)} E0.66`)
+  const foreign = [
+    '; generated by OrcaSlicer 2.1.1',
+    'G90',
+    'M83',
+    ';TYPE:Custom',
+    'G1 X5 Y5 Z0.8 F1200',
+    'G1 X120 Y5 E12',
+    ...Array.from({ length: 30 }, (_, n) => [
+      ';LAYER_CHANGE',
+      `;Z:${(0.2 * (n + 1)).toFixed(2)}`,
+      ';HEIGHT:0.2',
+      `G1 Z${(0.2 * (n + 1)).toFixed(2)} F600`,
+      'G1 X60 Y60 F9000',
+      ';TYPE:Outer wall',
+      ';WIDTH:0.45',
+      ...loop(60, 60),
+      ';TYPE:Sparse infill',
+      'G1 X80 Y80 E0.9',
+    ]).flat(),
+    ...Array.from({ length: 20 }, (_, n) => [
+      ';LAYER_CHANGE',
+      ...loop(60, 60, (i) => ` Z${(6 + 0.2 * n + 0.05 * (i + 1)).toFixed(2)}`),
+    ]).flat(),
+    '; estimated printing time (normal mode) = 1h 2m 3s',
+    '; filament used [g] = 4.25',
+  ]
+  await upload('orca-part.gcode', Buffer.from(foreign.join('\n')))
+  await page.locator('.imported-file').waitFor({ timeout: 30000 })
+  const viewer = await page.locator('.preview-info').innerText()
+  assert.match(viewer, /OrcaSlicer/)
+  assert.match(viewer, /Print time\s*1h 2m/)
+  assert.match(viewer, /20 × 20 mm/, 'The purge line must not count toward the footprint')
+  assert.match(viewer, /4\.25 g/)
+  assert.match(await page.locator('.status').innerText(), /50 layers/)
+  assert.equal(await page.getByRole('button', { name: /^Export/ }).count(), 0)
+  await page.getByRole('slider').fill('12')
+  await shot('gcode')
+  await page.getByRole('button', { name: /^Close Viewer/ }).click()
+  await page.locator('.imported-file').waitFor({ state: 'hidden' })
+  assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
+  console.log('G-code viewer OK')
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()
   await btn('Sage').click()

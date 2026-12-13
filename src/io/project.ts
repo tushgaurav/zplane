@@ -93,7 +93,7 @@ export async function loadProject(file: Blob): Promise<ProjectData> {
 // IndexedDB structured cloning supports Float32Array. No geometry encoding,
 // stringification or compression on the interactive autosave path.
 let opening: Promise<IDBDatabase> | undefined
-function database() {
+export function database() {
   if (!opening) {
     opening = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('zplane', 1)

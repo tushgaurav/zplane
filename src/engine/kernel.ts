@@ -1,22 +1,9 @@
+import { automatic, expertDefaults } from './processSettings'
+import { filamentDiameter, properties } from './materials'
 import { printerFor } from '../printers'
 import { validate } from './validate'
 import { createSlicer, type SliceLayer } from 'three-slicer'
 import type { Layer, Settings, SliceResult } from './types'
-
-const filamentDiameter = 1.75
-const materials = {
-  PLA: { density: 1.24, fan: 100, flow: 12 },
-  PETG: { density: 1.27, fan: 40, flow: 8 },
-  ABS: { density: 1.04, fan: 0, flow: 11 },
-  ASA: { density: 1.07, fan: 10, flow: 10 },
-  TPU: { density: 1.21, fan: 70, flow: 3 },
-  PA: { density: 1.14, fan: 0, flow: 7 },
-}
-
-function properties(material: string) {
-  const id = Object.keys(materials).find((key) => material.toUpperCase().includes(key))
-  return materials[id as keyof typeof materials] ?? materials.PLA
-}
 
 // The WASM kernel takes binary STL with XY relative to the *center* of the bed.
 // Preserve all placements and part-to-part offsets, even on rectangular plates.
@@ -56,6 +43,8 @@ function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
 
 function parameters(s: Settings, maxZ: number) {
   const material = properties(s.material)
+  const expert = { ...expertDefaults(s), ...s.expert }
+  const auto = automatic(s)
   const [bed_width, bed_depth, bed_height] = s.bed
   const printer = printerFor(s.printer)
   const accel = printer?.brand && printer.output === 'marlin' ? 500 : 1500
@@ -65,33 +54,39 @@ function parameters(s: Settings, maxZ: number) {
     bed_height,
     auto_center: false,
     nozzle_diameter: s.nozzle,
-    line_width: s.nozzle * 1.05,
+    line_width: expert.lineWidth,
+    seam_position: expert.seam.toLowerCase(),
+    wall_sequence: expert.wallOrder === 'Outer first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
+    infill_angle: expert.infillAngle,
     layer_height: s.layerHeight,
     first_layer_height: s.layerHeight,
     wall_loops: s.walls,
-    top_shell_layers: s.topLayers ?? 4,
-    bottom_shell_layers: s.bottomLayers ?? 3,
+    top_shell_layers: s.topLayers ?? auto.topLayers,
+    bottom_shell_layers: s.bottomLayers ?? auto.bottomLayers,
     infill_density: s.infill / 100,
     sparse_infill_pattern: s.pattern,
     print_speed: s.speed,
-    first_layer_speed: Math.min(s.speed, 20),
-    travel_speed: s.travelSpeed ?? 150,
+    first_layer_speed: expert.firstSpeed,
+    bridge_speed: expert.bridgeSpeed,
+    travel_speed: s.travelSpeed ?? auto.travelSpeed,
     machine_accel_print: accel,
     machine_accel_travel: accel,
     machine_max_accel_xy: accel,
     machine_max_speed_z: 5,
     nozzle_temp: Math.round(s.nozzleTemp),
     bed_temp: Math.round(s.bedTemp),
-    fan_speed: s.fan ?? material.fan,
-    retract_length: s.retraction ?? printer?.retraction ?? 0.8,
-    z_hop: maxZ + s.layerHeight + 0.4 <= bed_height ? 0.4 : 0,
+    fan_speed: s.fan ?? auto.fan,
+    retract_length: s.retraction ?? auto.retraction,
+    retract_speed: expert.retractSpeed,
+    z_hop: maxZ + s.layerHeight + expert.zHop <= bed_height ? expert.zHop : 0,
     filament_diameter: filamentDiameter,
     filament_max_volumetric_speed: [material.flow],
-    brim_width: s.brim ? (s.brimWidth ?? 5) : 0,
-    skirt_loops: s.skirt ? 1 : 0,
+    brim_width: s.brim ? (s.brimWidth ?? auto.brimWidth) : 0,
+    skirt_loops: s.skirt ? expert.skirtLoops : 0,
+    skirt_distance: expert.skirtDistance,
     enable_support: s.supports,
     support_style: s.supportStyle === 'tree' ? 'tree_lite' : 'grid',
-    support_threshold_angle: s.supportAngle ?? 45,
+    support_threshold_angle: s.supportAngle ?? auto.supportAngle,
     ironing_type: s.ironing ? 'top' : 'none',
     gcode_flavor: printer?.output === 'klipper' ? 'klipper' : 'marlin',
     gcode_role_tags: true,

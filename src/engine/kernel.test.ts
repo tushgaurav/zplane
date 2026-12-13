@@ -190,3 +190,36 @@ test('A1 profiles preview real layers without emitting a generic printer file', 
     if (size === 180) await assert.rejects(runSlice(box(80, 80), { ...s, bedTemp: 95 }), /temperature/)
   }
 })
+
+test('each expert setting changes emitted tool motion for a pair of pillars and bridge', async () => {
+  const part = new Float32Array([...box(100, 100), ...box(125, 100), ...box(112, 100, 6, 36, 2)])
+  const settings = { ...profile, walls: 3, infill: 20, skirt: true }
+  const commands = (r: SliceResult) =>
+    r.gcode
+      .split('\n')
+      .filter((line) => line.startsWith('G'))
+      .join('\n')
+  const baseline = commands(await runSlice(part, settings))
+  for (const expert of [
+    { lineWidth: 0.49 },
+    { seam: 'Aligned' },
+    { wallOrder: 'Outer first' },
+    { infillAngle: 17 },
+    { firstSpeed: 12 },
+    { bridgeSpeed: 12 },
+    { retractSpeed: 43 },
+    { zHop: 1.1 },
+    { skirtLoops: 3 },
+    { skirtDistance: 8 },
+  ] as const) {
+    const result = await runSlice(part, { ...settings, expert })
+    assert.ok(commands(result) !== baseline, JSON.stringify(expert) + ' did not affect motion.')
+    assert.deepEqual(result.warnings, [])
+  }
+})
+
+test('large Z-hop overrides are suppressed close to the printer ceiling', async () => {
+  const part = box(100, 80, 0, 12, 9)
+  const result = await runSlice(part, { ...profile, bed: [220, 180, 10], skirt: true, expert: { zHop: 5 } })
+  for (const [, z] of result.gcode.matchAll(/^G1 Z([\d.]+)/gm)) assert.ok(Number(z) <= 10)
+})

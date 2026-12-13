@@ -5,7 +5,7 @@ import { layOnFace, placement, outside, type XYZ, type Part, type Project } from
 import type { Theme } from './ThemePicker'
 import type { SliceResult } from './engine'
 
-export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'face'
+export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'face' | 'measure'
 export type View = 'home' | 'top' | 'front' | 'right' | 'back' | 'left' | 'bottom'
 export type SceneState = {
   theme: Theme
@@ -14,12 +14,15 @@ export type SceneState = {
   tool: Tool
   grid: boolean
   preview?: SliceResult
+  importedBounds?: [number, number, number, number]
   layer: number
   paths: boolean[]
   solo: boolean
   overhangs: boolean
 }
+export type MeasurementPoint = { position: XYZ; x: number; y: number }
 type Events = {
+  measured: (points: MeasurementPoint[]) => void
   select: (id?: string) => void
   moved: (p: Part) => void
   zoom: (zoom: number) => void
@@ -258,6 +261,79 @@ export class Workspace {
   private ray = new T.Raycaster()
   private down?: { x: number; y: number }
   private frame = 0
+  private points: T.Vector3[] = []
+  snapVertices = false
+  resetMeasure() {
+    this.points = []
+    this.events.measured([])
+    this.draw()
+  }
+  private measure(e: PointerEvent) {
+    this.pointRay(e)
+    const hit = this.ray.intersectObject(this.objects, true).find((i) => i.object.userData.part && i.face)
+    if (!hit || !hit.face || !(hit.object instanceof T.Mesh)) return
+    const point = hit.point.clone()
+    if (this.snapVertices || e.shiftKey) {
+      const pos = hit.object.geometry.getAttribute('position')
+      let nearest = Infinity
+      for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
+        const v = new T.Vector3().fromBufferAttribute(pos, i).applyMatrix4(hit.object.matrixWorld)
+        const distance = v.distanceToSquared(hit.point)
+        if (distance < nearest) {
+          nearest = distance
+          point.copy(v)
+        }
+      }
+    }
+    this.points = this.points.length === 1 ? [...this.points, point] : [point]
+    this.draw()
+  }
+
+  // Capture a consistent oblique view of the plate, independent of the current
+  // orbit or toolpath layer. Redraw immediately so the user's view never moves.
+  thumbnail() {
+    if (!this.state) return ''
+    const target = document.createElement('canvas')
+    target.width = 456
+    target.height = 240
+    const ctx = target.getContext('2d')!
+    const camera = this.camera.clone()
+    const [w, d] = this.state.project.settings.bed
+    const z = Math.max(
+      0,
+      ...this.state.project.parts.filter((p) => !p.hidden).map((p) => placement(p).size[2]),
+    )
+    const center = new T.Vector3(0, 0, z * 0.32)
+    camera.position.set(0.6, -1, 0.68).normalize().multiplyScalar(2500).add(center)
+    camera.lookAt(center)
+    const span = Math.max(w, d, z * 1.3) * 0.64
+    Object.assign(camera, { zoom: 1, left: -span * 1.9, right: span * 1.9, top: span, bottom: -span })
+    camera.updateProjectionMatrix()
+    const hidden: T.Object3D[] = []
+    this.objects.traverse((o) => {
+      if (o instanceof T.Box3Helper && o.visible) {
+        o.visible = false
+        hidden.push(o)
+      }
+    })
+    const { visible } = this.plate
+    try {
+      this.objects.visible = true
+      this.plate.visible = true
+      this.paths.visible = false
+      this.renderer.render(this.scene, camera)
+      ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--stage').trim()
+      ctx.fillRect(0, 0, 456, 240)
+      ctx.drawImage(this.renderer.domElement, 0, 0, 456, 240)
+      return target.toDataURL('image/webp', 0.86)
+    } finally {
+      this.objects.visible = !this.state.preview
+      this.plate.visible = visible
+      this.paths.visible = true
+      hidden.forEach((o) => (o.visible = true))
+      this.draw()
+    }
+  }
   private cubeFaces: { points: number[][]; view: View }[] = []
   private disposers: (() => void)[] = []
   constructor(
@@ -279,6 +355,7 @@ export class Workspace {
     listen('pointerup', (e) => this.end(e as PointerEvent), true)
     listen('pointercancel', () => this.resetDrag(), true)
     listen('dblclick', (e) => {
+      if (this.state?.tool === 'measure') return
       const id = this.pick(e as MouseEvent)?.userData.part
       if (id || this.state?.preview) this.focus(id)
       else this.view('home')
@@ -360,6 +437,23 @@ export class Workspace {
     this.draw()
   }
   focus(id = this.state?.selected) {
+    if (this.state?.importedBounds && this.state.preview) {
+      const [x, y, x2, y2] = this.state.importedBounds
+      const [w, d] = this.state.project.settings.bed
+      const top = this.state.preview.layers[this.state.layer - 1]?.z ?? 0
+      const center = new T.Vector3((x + x2 - w) / 2, (y + y2 - d) / 2, top / 2)
+      this.camera.position.sub(this.controls.target).add(center)
+      this.controls.target.copy(center)
+      this.camera.zoom = T.MathUtils.clamp(
+        (1.6 * Math.min(this.camera.right, this.camera.top)) / Math.hypot(x2 - x, y2 - y, top),
+        0.18,
+        16,
+      )
+      this.camera.updateProjectionMatrix()
+      this.controls.update()
+      this.draw()
+      return
+    }
     const parts = this.state?.project.parts.filter((q) => !q.hidden)
     const p = parts?.find((q) => q.id === id) ?? parts?.[0]
     if (!p) return
@@ -391,6 +485,10 @@ export class Workspace {
   update(s: SceneState) {
     const last = this.state,
       p = s.project
+    if (this.points.length && (s.tool !== 'measure' || last?.project.parts !== p.parts)) this.resetMeasure()
+    if (s.tool !== 'measure') this.snapVertices = false
+    // A shortcut can switch tools mid-drag. Never carry a half-finished drag into the next tool.
+    if (last && last.tool !== s.tool) this.resetDrag()
     this.state = s
     const bed = p.settings.bed
     const resized = last?.project.settings.bed !== bed
@@ -437,7 +535,7 @@ export class Workspace {
         const sh = shadow(w, h)
         sh.position.set(part.x, part.y, 0.01)
         group.add(mesh, sh)
-        if (s.selected === part.id && (s.tool !== 'select' || p.parts.length > 1)) {
+        if (s.selected === part.id && s.tool !== 'measure' && (s.tool !== 'select' || p.parts.length > 1)) {
           const box = new T.Box3().setFromCenterAndSize(
             new T.Vector3(part.x, part.y, z / 2 + 0.05),
             new T.Vector3(w + 2, h + 2, z + 0.1),
@@ -455,20 +553,25 @@ export class Workspace {
       this.previewPaths = undefined
       if (s.preview) {
         this.previewPaths = buildPaths(s.preview, p.settings)
-        p.parts
-          .filter((q) => !q.hidden)
-          .forEach((q) => {
-            const [w, h] = placement(q).size,
-              sh = shadow(w, h)
-            sh.position.set(q.x, q.y, 0.01)
-            this.paths.add(sh)
-          })
+        if (!s.importedBounds)
+          p.parts
+            .filter((q) => !q.hidden)
+            .forEach((q) => {
+              const [w, h] = placement(q).size,
+                sh = shadow(w, h)
+              sh.position.set(q.x, q.y, 0.01)
+              this.paths.add(sh)
+            })
         this.paths.add(this.previewPaths.root)
       }
     }
     this.paths.children.forEach((o) => {
       if (o instanceof T.Mesh) o.visible = !s.solo
     })
+    if (last?.importedBounds !== s.importedBounds) {
+      this.view('home')
+      if (s.importedBounds) this.focus()
+    }
     this.previewPaths?.update(s.layer, s.solo, s.paths)
     this.draw()
   }
@@ -486,6 +589,7 @@ export class Workspace {
   }
   private start(e: PointerEvent) {
     this.down = { x: e.clientX, y: e.clientY }
+    if (this.state?.tool === 'measure') return
     if (e.button !== 0 || e.shiftKey || e.ctrlKey || this.drag) return
     const m = this.pick(e)
     if (!m) return
@@ -532,6 +636,11 @@ export class Workspace {
     this.draw()
   }
   private end(e: PointerEvent) {
+    if (this.state?.tool === 'measure') {
+      if (e.button === 0 && this.down && Math.hypot(this.down.x - e.clientX, this.down.y - e.clientY) < 4)
+        this.measure(e)
+      return
+    }
     if (
       this.state?.tool === 'face' &&
       e.button === 0 &&
@@ -574,6 +683,20 @@ export class Workspace {
     this.renderer.render(this.scene, this.camera)
     this.events.zoom(Math.round(this.camera.zoom * 100))
     this.drawCompass()
+    if (this.points.length) {
+      const w = this.host.clientWidth,
+        h = this.host.clientHeight
+      this.events.measured(
+        this.points.map((point) => {
+          const projected = point.clone().project(this.camera)
+          return {
+            position: point.toArray() as XYZ,
+            x: ((1 + projected.x) * w) / 2,
+            y: ((1 - projected.y) * h) / 2,
+          }
+        }),
+      )
+    }
   }
   private drawCompass() {
     const rot = this.camera.quaternion.clone().invert()

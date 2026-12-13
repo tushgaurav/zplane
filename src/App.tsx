@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   Clock3 as ClockIcon,
+  Archive,
+  FileCode2,
+  Ruler,
+  Scissors,
+  Boxes,
+  Wrench,
+  ScanSearch,
+  Orbit,
+  Blocks,
+  type LucideIcon,
   Box,
   ChevronDown,
   ChevronUp,
@@ -59,7 +69,15 @@ import {
   type Project,
 } from './project'
 import { printerFor } from './printers'
-import { Workspace, type Tool, type View } from './scene'
+import { GcodePanel } from './GcodePanel'
+import { readGcode } from './io/readGcode'
+import type { GcodeView } from './io/gcode'
+import { Library } from './Library'
+import { Measure } from './Measure'
+import { AutoOrient, PrintCheck } from './AnalysisTools'
+import { Cut, Split, Repair } from './MeshTools'
+import './workspace-tools.css'
+import { Workspace, type MeasurementPoint, type Tool, type View } from './scene'
 import { slice, type SliceResult } from './engine'
 import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
 import { pack, unpack } from './io/serialize'
@@ -71,6 +89,14 @@ import { Transform, Compare, tools } from './Tools'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
+const actions: [string, LucideIcon, string][] = [
+  ['Print Check', ScanSearch, 'P'],
+  ['Auto Orient', Orbit, 'O'],
+  ['Measure', Ruler, 'D'],
+  ['Cut', Scissors, 'C'],
+  ['Split to Objects', Boxes, ''],
+  ['Mesh Repair', Wrench, ''],
+]
 const pathDefaults = [false, true, true, true, true, true, true]
 
 function download(blob: Blob, name: string) {
@@ -86,6 +112,7 @@ function App() {
   const [past, setPast] = useState<Project[]>([]),
     [future, setFuture] = useState<Project[]>([])
   const [selected, setSelected] = useState<string | undefined>(p.parts[0]?.id)
+  const [points, setPoints] = useState<MeasurementPoint[]>([])
   const [tool, setTool] = useState<Tool>('select')
   const [popup, setPopup] = useState(''),
     [dialog, setDialog] = useState(''),
@@ -101,6 +128,7 @@ function App() {
   const [loaded, setLoaded] = useState(false),
     [working, setWorking] = useState(''),
     [progress, setProgress] = useState(0)
+  const [external, setExternal] = useState<GcodeView>()
   const [result, setResult] = useState<SliceResult>(),
     [preview, setPreview] = useState(false),
     [layer, setLayer] = useState(1)
@@ -118,7 +146,7 @@ function App() {
     visible = p.parts.filter((q) => !q.hidden)
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
-  const show = preview && result
+  const show = preview && (external ?? result)
   const output = printerFor(s.printer)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
@@ -146,6 +174,7 @@ function App() {
     job.current?.abort()
     setWorking('')
     setPlaying(false)
+    setExternal(undefined)
     setResult(undefined)
     setPreview(false)
   }
@@ -198,6 +227,37 @@ function App() {
     if (!files?.length || working) return
     const list = Array.from(files)
     if (file.current) file.current.value = ''
+    if (list.some((f) => /\.(gcode|gco|g)$/i.test(f.name))) {
+      if (list.length !== 1) {
+        setToast('Open one G-code file at a time.')
+        return
+      }
+      const abort = new AbortController()
+      job.current = abort
+      close()
+      setWorking('Reading toolpaths')
+      setProgress(0)
+      try {
+        const data = await readGcode(list[0], s.bed, abort.signal)
+        if (abort.signal.aborted) return
+        setExternal(data)
+        setPreview(true)
+        setLayer(data.layers.length)
+        setPaths(pathDefaults)
+        setPlaying(false)
+        setSolo(false)
+        setSheet(false)
+        setTool('select')
+      } catch (e) {
+        if (!abort.signal.aborted) fail(e)
+      } finally {
+        if (job.current === abort) {
+          job.current = null
+          setWorking('')
+        }
+      }
+      return
+    }
     setWorking('Importing')
     close()
     try {
@@ -251,6 +311,26 @@ function App() {
     setPopup('')
     setSheet(false)
   }
+  function action(name: string) {
+    if (!part || show) return
+    pickTool(name === 'Measure' ? 'measure' : 'select')
+    if (name !== 'Measure') modal(name)
+  }
+  function applyParts(replacements: Part[]) {
+    if (!part || !replacements.length) return
+    const parts = p.parts.flatMap((q) => (q.id === part.id ? replacements : [q]))
+    if (parts.length > 1024) {
+      close()
+      setToast('This edit would exceed the 1,024 object project limit.')
+      return
+    }
+    change({ parts }, replacements[0].id)
+    setTool('select')
+    close()
+  }
+  const actionItems = actions.map(([label, icon, shortcut]) => (
+    <MenuItem key={label} label={label} icon={icon} shortcut={shortcut} onClick={() => action(label)} />
+  ))
   function duplicate() {
     if (!part) return
     const copy = { ...part, id: partId(), name: part.name.replace(/ copy( \d+)?$/, '') + ' copy' }
@@ -273,12 +353,19 @@ function App() {
       setToast('The objects need more space. Try scaling them down.')
   }
   const prepare = () => {
+    if (external) {
+      setExternal(undefined)
+      setLayer(result?.layers.length ?? 1)
+      setSolo(false)
+      setPaths(pathDefaults)
+    }
     setPreview(false)
     setPlaying(false)
     setPopup('')
     setSheet(false)
   }
   const run = async () => {
+    if (external) return
     if (!part || working || gpuError || !loaded) return
     if (violation) {
       setSelected(violation.id)
@@ -323,7 +410,7 @@ function App() {
     }
     modal('Compare Presets')
   }
-  const primary = () => (show ? modal(exportAction) : run())
+  const primary = () => (external ? prepare() : show ? modal(exportAction) : run())
   useEffect(() => {
     if (!host.current || !cube.current || !axes.current) return
     let workspace: Workspace
@@ -338,9 +425,10 @@ function App() {
           setTool((t) => (t === 'face' ? 'select' : t))
         },
         zoom: setZoom,
+        measured: setPoints,
         inspect: (id, x, y) => {
           setSelected(id)
-          setCoords([Math.min(x, innerWidth - 210), Math.min(y, innerHeight - 250)])
+          setCoords([Math.min(x, innerWidth - 210), Math.max(4, Math.min(y, innerHeight - 423))])
           setPopup('context')
         },
       })
@@ -362,6 +450,7 @@ function App() {
         grid,
         overhangs,
         preview: show || undefined,
+        importedBounds: external?.bounds,
         layer,
         paths,
         solo,
@@ -409,20 +498,25 @@ function App() {
     return () => clearTimeout(id)
   }, [toast])
   useEffect(() => {
-    if (!playing || !result) return
-    if (layer >= result.layers.length) {
+    if (!playing || !show) return
+    if (layer >= show.layers.length) {
       setPlaying(false)
       return
     }
     const id = setTimeout(() => setLayer((n) => n + 1), 50)
     return () => clearTimeout(id)
-  }, [playing, layer, result])
+  }, [playing, layer, show])
   useEffect(() => {
     const outside = (e: PointerEvent) => {
       if (!(e.target as Element).closest('[data-menu]')) setPopup('')
     }
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as Element).matches('input,textarea,select') || dialog) return
+      if (
+        (e.target as Element).matches('input,textarea,select') ||
+        dialog ||
+        document.querySelector('dialog[open]')
+      )
+        return
       const k = e.key.toLowerCase()
       if (k === 'escape') {
         if (working) job.current?.abort()
@@ -444,6 +538,7 @@ function App() {
         e.preventDefault()
         return
       }
+      if (k === 'l' && !e.altKey && !e.repeat) return modal('Project Library')
       if (k === 't' && !e.altKey && !e.repeat) return menu('themes')
       if (k === '?') modal('Workspace Guide')
       if (k === 'f') home()
@@ -461,6 +556,8 @@ function App() {
         e.preventDefault()
         remove()
       }
+      const operation = actions.find(([, , shortcut]) => shortcut.toLowerCase() === k)
+      if (operation && !e.altKey && !e.repeat) return action(operation[0])
       if (k === 'a') auto()
       const active = tools.find((t) => t[3].toLowerCase() === k)
       if (active) pickTool(active[0])
@@ -481,7 +578,7 @@ function App() {
       className="app"
       onDragOver={(e) => {
         e.preventDefault()
-        if (!working && !dialog) setDrag(true)
+        if (!working && !dialog && !document.querySelector('dialog[open]')) setDrag(true)
       }}
       onDragLeave={(e) => {
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDrag(false)
@@ -489,7 +586,7 @@ function App() {
       onDrop={(e) => {
         e.preventDefault()
         setDrag(false)
-        if (!dialog) load(e.dataTransfer.files)
+        if (!dialog && !document.querySelector('dialog[open]')) load(e.dataTransfer.files)
       }}
     >
       <input
@@ -497,7 +594,7 @@ function App() {
         multiple
         type="file"
         ref={file}
-        accept=".stl,.obj,.3mf,.zplane"
+        accept=".stl,.obj,.3mf,.zplane,.gcode,.gco,.g"
         onChange={(e) => load(e.target.files)}
       />
       <header className="navbar">
@@ -523,6 +620,13 @@ function App() {
                 onClick={() => replace({ ...p, name: 'Untitled', parts: [] })}
               />
               <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
+              <MenuItem icon={FileCode2} label="Open G-Code…" onClick={openFile} />
+              <MenuItem
+                icon={Archive}
+                label="Project Library"
+                shortcut="L"
+                onClick={() => modal('Project Library')}
+              />
               <MenuItem icon={Shapes} label="Sample Library" onClick={() => modal('Sample Library')} />
               <hr />
               <MenuItem icon={Pencil} label="Rename Project" onClick={() => modal('Rename Project')} />
@@ -553,7 +657,7 @@ function App() {
             <Box />
             Prepare
           </button>
-          <button aria-pressed={!!show} disabled={!part || gpuError} onClick={() => run()}>
+          <button aria-pressed={!!show} disabled={(!part && !external) || gpuError} onClick={() => run()}>
             <Layers />
             Preview
           </button>
@@ -590,44 +694,68 @@ function App() {
       <main>
         <div className="stage">
           <div ref={host} className={'viewport ' + tool} aria-label="3D build plate" />
-          <div className="object-anchor" data-menu>
-            <button
-              className="floating object-toggle"
-              aria-expanded={popup === 'objects'}
-              onClick={() => menu('objects')}
-            >
-              <Layers3 />
-              Objects <span>{p.parts.length}</span>
-              <ChevronDown />
+          {external ? (
+            <button className="floating imported-file" onClick={prepare} aria-label="Close G-Code Viewer">
+              <FileCode2 />
+              <span>{external.filename}</span>
+              <X />
             </button>
-            {popup === 'objects' && (
-              <section className="floating menu object-list pop">
-                {p.parts.map((q) => (
-                  <div key={q.id} className={'object-row ' + (q.id === part?.id ? 'chosen' : '')}>
-                    <button
-                      onClick={() => {
-                        if (q.hidden) patchPart(q.id, { hidden: false })
-                        setSelected(q.id)
-                        setPopup('')
-                      }}
-                    >
-                      <Box />
-                      {q.name}
-                    </button>
-                    <IconButton
-                      label={q.hidden ? 'Show Model' : 'Hide Model'}
-                      icon={q.hidden ? EyeOff : Eye}
-                      onClick={() => patchPart(q.id, { hidden: !q.hidden })}
-                    />
-                    <IconButton label="Remove Model" icon={Trash2} onClick={() => remove(q.id)} />
-                  </div>
-                ))}
-                {p.parts.length > 0 && <hr />}
-                <MenuItem label="Import Model" icon={Plus} onClick={openFile} />
-                <MenuItem label="Sample Library" icon={Shapes} onClick={() => modal('Sample Library')} />
-              </section>
-            )}
-          </div>
+          ) : (
+            <div className="object-anchor" data-menu>
+              <button
+                className="floating object-toggle"
+                aria-expanded={popup === 'objects'}
+                onClick={() => menu('objects')}
+              >
+                <Layers3 />
+                Objects <span>{p.parts.length}</span>
+                <ChevronDown />
+              </button>
+              {popup === 'objects' && (
+                <section className="floating menu object-list pop">
+                  {p.parts.map((q) => (
+                    <div key={q.id} className={'object-row ' + (q.id === part?.id ? 'chosen' : '')}>
+                      <button
+                        onClick={() => {
+                          if (q.hidden) patchPart(q.id, { hidden: false })
+                          setSelected(q.id)
+                          setPopup('')
+                        }}
+                      >
+                        <Box />
+                        {q.name}
+                      </button>
+                      <IconButton
+                        label={q.hidden ? 'Show Model' : 'Hide Model'}
+                        icon={q.hidden ? EyeOff : Eye}
+                        onClick={() => patchPart(q.id, { hidden: !q.hidden })}
+                      />
+                      <IconButton label="Remove Model" icon={Trash2} onClick={() => remove(q.id)} />
+                    </div>
+                  ))}
+                  {p.parts.length > 0 && <hr />}
+                  <MenuItem label="Import Model" icon={Plus} onClick={openFile} />
+                  <MenuItem label="Sample Library" icon={Shapes} onClick={() => modal('Sample Library')} />
+                </section>
+              )}
+            </div>
+          )}
+          {!show && (
+            <div className="model-tools" data-menu>
+              <button
+                className="floating tool-trigger"
+                aria-label="Model Tools"
+                disabled={!part}
+                aria-expanded={popup === 'actions'}
+                onClick={() => menu('actions')}
+              >
+                <Blocks />
+                <span>Tools</span>
+                <ChevronDown />
+              </button>
+              {popup === 'actions' && <div className="floating menu pop action-menu">{actionItems}</div>}
+            </div>
+          )}
           <canvas
             className="cube"
             width={300}
@@ -678,7 +806,7 @@ function App() {
                   onClick={() => remove()}
                 />
               </div>
-              {tool !== 'select' && part && (
+              {tool !== 'select' && tool !== 'measure' && part && (
                 <Transform
                   layFlat={() => pickTool('face')}
                   part={part}
@@ -690,11 +818,23 @@ function App() {
               )}
             </div>
           )}
+          {tool === 'measure' && !show && part && (
+            <Measure
+              points={points}
+              close={() => pickTool('select')}
+              reset={() => view.current?.resetMeasure()}
+              snap={(enabled) => {
+                if (view.current) view.current.snapVertices = enabled
+              }}
+            />
+          )}
           {popup === 'context' && (
             <div data-menu className="floating menu context pop" style={{ left: coords[0], top: coords[1] }}>
               {tools.slice(1).map(([t, label, Icon, k]) => (
                 <MenuItem key={t} label={label} icon={Icon} shortcut={k} onClick={() => pickTool(t)} />
               ))}
+              <hr />
+              {actionItems}
               <hr />
               <MenuItem icon={Copy} label="Duplicate" shortcut={key + 'D'} onClick={duplicate} />
               <MenuItem danger icon={Trash2} label="Delete" onClick={() => remove()} />
@@ -710,7 +850,7 @@ function App() {
               </button>
             </div>
           )}
-          {!part && !gpuError && (
+          {!part && !gpuError && !external && (
             <div className="empty floating">
               <PackageOpen />
               <h2>{p.parts.length ? 'All objects hidden' : 'Add a model'}</h2>
@@ -792,7 +932,7 @@ function App() {
                 <div className="floating menu pop view-menu">
                   <MenuItem
                     icon={Focus}
-                    disabled={!part}
+                    disabled={!part && !external}
                     label="Frame Object"
                     shortcut="."
                     onClick={() => {
@@ -841,13 +981,22 @@ function App() {
           )}
         </div>
         <footer className="status">
-          {part && (
+          {external ? (
             <>
-              <Box />
-              <strong>{part.name}</strong>
+              <FileCode2 />
+              <strong>{external.filename}</strong>
               <i className="divider" />
-              <span>{size.map((n) => fmt(n)).join(' × ')} mm</span>
+              <span>Read-only · {external.layers.length} layers</span>
             </>
+          ) : (
+            part && (
+              <>
+                <Box />
+                <strong>{part.name}</strong>
+                <i className="divider" />
+                <span>{size.map((n) => fmt(n)).join(' × ')} mm</span>
+              </>
+            )
           )}
           <div>
             <span className={'dot ' + (saved === 'Saved locally' ? '' : 'waiting')} />
@@ -859,7 +1008,9 @@ function App() {
             {show ? (
               <>
                 <ClockIcon />
-                {durationText(show.seconds)} · {fmt(show.grams)} g
+                {external
+                  ? external.layers.length + ' Layers · Read Only'
+                  : durationText(show.seconds) + ' · ' + fmt(show.grams) + ' g'}
               </>
             ) : (
               <>
@@ -870,7 +1021,9 @@ function App() {
             {sheet ? <ChevronDown /> : <ChevronUp />}
           </button>
           <div className="scroll" key={show ? 'preview' : 'prepare'}>
-            {show ? (
+            {external ? (
+              <GcodePanel view={external} paths={paths} setPaths={setPaths} layer={layer} open={openFile} />
+            ) : show ? (
               <PreviewInfo p={p} result={show} paths={paths} setPaths={setPaths} compare={compare} />
             ) : (
               <Inspector project={p} change={change} compare={compare} />
@@ -879,17 +1032,45 @@ function App() {
           <div className="slice-action">
             <button
               className="primary slice"
-              disabled={!part || !!working || gpuError || !loaded}
+              disabled={(!part && !external) || !!working || gpuError || !loaded}
               onClick={primary}
             >
-              {show ? <Download /> : <Layers />}
-              {show ? exportAction : 'Slice Plate'}
+              {external ? <X /> : show ? <Download /> : <Layers />}
+              {external ? 'Close Viewer' : show ? exportAction : 'Slice Plate'}
               <kbd>{key}↵</kbd>
             </button>
           </div>
         </aside>
         {sheet && <button className="scrim" aria-label="Hide Settings" onClick={() => setSheet(false)} />}
       </main>
+      {dialog === 'Project Library' && (
+        <Library
+          project={p}
+          open={replace}
+          close={close}
+          download={download}
+          capture={() => view.current?.thumbnail() ?? ''}
+        />
+      )}
+      {part && dialog === 'Print Check' && (
+        <PrintCheck
+          project={p}
+          part={part}
+          apply={(q) => applyParts([q])}
+          close={close}
+          orient={() => modal('Auto Orient')}
+        />
+      )}
+      {part && dialog === 'Auto Orient' && (
+        <AutoOrient project={p} part={part} apply={(q) => applyParts([q])} close={close} />
+      )}
+      {part && dialog === 'Cut' && <Cut project={p} part={part} apply={applyParts} close={close} />}
+      {part && dialog === 'Split to Objects' && (
+        <Split project={p} part={part} apply={applyParts} close={close} />
+      )}
+      {part && dialog === 'Mesh Repair' && (
+        <Repair project={p} part={part} apply={applyParts} close={close} />
+      )}
       {dialog === 'Sample Library' && (
         <Dialog title={dialog} close={close} wide>
           <div className="samples">
@@ -934,8 +1115,9 @@ function App() {
       {dialog === 'Workspace Guide' && (
         <Dialog title={dialog} close={close}>
           <p>
-            Drop an STL, OBJ or 3MF file onto the plate. The first import replaces the starter vase. Open the
-            project menu to save your work or try a sample.
+            Drop an STL, OBJ or 3MF file onto the plate. Open a plain-text G-code file to inspect its layers
+            without changing your project. The first import replaces the starter vase. Open the project menu
+            to save your work or try a sample.
           </p>
           {(
             [
@@ -946,6 +1128,11 @@ function App() {
               [Focus, 'Frame Object', 'Double-click or .'],
               [House, 'Reset View', 'F'],
               [Palette, 'Themes', 'T'],
+              [Archive, 'Project Library', 'L'],
+              [ScanSearch, 'Print Check', 'P'],
+              [Orbit, 'Auto Orient', 'O'],
+              [Ruler, 'Measure', 'D'],
+              [Scissors, 'Cut', 'C'],
               [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
               [LayoutGrid, 'Auto Arrange', 'A'],
               [Keyboard, 'Slice or Export', key + 'Enter'],
@@ -1048,10 +1235,14 @@ function App() {
             <h3>{working}…</h3>
             {working !== 'Importing' && (
               <>
-                <strong>{Math.round(progress * 100)}%</strong>
-                <div className="bar">
-                  <i style={{ width: progress * 100 + '%' }} />
-                </div>
+                {working !== 'Reading toolpaths' && (
+                  <>
+                    <strong>{Math.round(progress * 100)}%</strong>
+                    <div className="bar">
+                      <i style={{ width: progress * 100 + '%' }} />
+                    </div>
+                  </>
+                )}
                 <button className="secondary" onClick={() => job.current?.abort()}>
                   Cancel
                 </button>
@@ -1063,7 +1254,7 @@ function App() {
       {drag && (
         <div className="drop">
           <Upload />
-          <h2>Drop to open</h2>STL, OBJ, 3MF or Zplane project
+          <h2>Drop to open</h2>STL, OBJ, 3MF, G-code or Zplane project
         </div>
       )}
       {toast && (

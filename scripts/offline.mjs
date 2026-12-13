@@ -6,6 +6,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 const notices = []
 for (const name of [
   'three-slicer',
+  'manifold-3d',
   'three',
   'react',
   'react-dom',

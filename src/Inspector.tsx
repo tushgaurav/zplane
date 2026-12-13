@@ -20,6 +20,8 @@ import {
   ChartNoAxesColumn,
   type LucideIcon,
 } from 'lucide-react'
+import { ProcessTools } from './ProcessTools'
+import { automatic } from './engine/processSettings'
 import { printerFor, printers } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
 import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
@@ -51,6 +53,7 @@ export function Inspector({
   const s = p.settings
   const profile = printerFor(s.printer)!
   const update = (o: Partial<Settings>) => change({ settings: { ...s, ...o } })
+  const auto: Partial<Record<keyof Settings, number>> = automatic(s)
   const num = (
     key: keyof Settings,
     label: string,
@@ -65,7 +68,7 @@ export function Inspector({
     <Row key={key} label={label} icon={icon}>
       <Num
         {...{ label, min, max, unit, step, decimals, buttons }}
-        value={Number(s[key] ?? 0)}
+        value={Number(s[key] ?? auto[key] ?? 0)}
         onChange={(n) => update({ [key]: n })}
       />
     </Row>
@@ -134,6 +137,7 @@ export function Inspector({
             )
           })}
         </div>
+        <ProcessTools settings={s} update={(settings) => change({ settings })} />
         <div className="settings-list">
           {num('layerHeight', 'Layer height', Layers2, 0.04, +(0.8 * s.nozzle).toFixed(3), 'mm', 0.01, 2)}
           {num('walls', 'Wall loops', Box, 1, 20, '', 1, 0, true)}
@@ -212,6 +216,8 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
     [customBed, setCustomBed] = useState(s.bed)
   const nozzle = selected.nozzles.includes(diameter) ? diameter : 0.4
   const bed = selected.brand ? selected.bed : customBed
+  const expert = { ...s.expert }
+  if (nozzle !== s.nozzle) delete expert.lineWidth
   const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
   return (
     <>
@@ -286,6 +292,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
         onClick={() =>
           done({
             printer: selected.name,
+            expert: Object.keys(expert).length ? expert : undefined,
             nozzle,
             bed,
             layerHeight: nozzle === s.nozzle ? s.layerHeight : +(nozzle * 0.5).toFixed(2),
@@ -438,6 +445,17 @@ export function PreviewInfo({
         <ChartNoAxesColumn />
         Compare Presets
       </button>
+      <PathFilters paths={paths} setPaths={setPaths} />
+      {r.warnings.map((w, i) => (
+        <p key={i}>{w}</p>
+      ))}
+    </div>
+  )
+}
+
+export function PathFilters({ paths, setPaths }: { paths: boolean[]; setPaths: (a: boolean[]) => void }) {
+  return (
+    <>
       <h3>Toolpaths</h3>
       {['Travel', 'Walls', '', 'Sparse Infill', 'Solid Infill', 'Supports', 'Skirt & Brim'].map(
         (label, i) =>
@@ -454,9 +472,6 @@ export function PreviewInfo({
             </Row>
           ),
       )}
-      {r.warnings.map((w, i) => (
-        <p key={i}>{w}</p>
-      ))}
-    </div>
+    </>
   )
 }

@@ -1,0 +1,118 @@
+.edit-panel fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.edit-panel p {
+  margin: 10px 0 16px;
+  font-size: 12px;
+}
+.edit-panel .edit-issue {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--warning);
+}
+.edit-panel .edit-issue svg {
+  width: 16px;
+}
+.edit-stage {
+  position: relative;
+  height: clamp(155px, 30dvh, 248px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: radial-gradient(circle, var(--stage-light), var(--stage-edge));
+  margin-bottom: 12px;
+}
+.edit-stage canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+.edit-stage canvas:active {
+  cursor: grabbing;
+}
+.edit-stage small {
+  position: absolute;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 1;
+  font-size: 11px;
+  font-weight: 520;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  user-select: none;
+  pointer-events: none;
+}
+.edit-upper {
+  top: 9px;
+}
+.edit-lower {
+  bottom: 9px;
+}
+.edit-upper::before,
+.edit-lower::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  background: var(--action);
+  border-radius: 50%;
+}
+.edit-lower::before {
+  background: var(--muted);
+}
+.edit-stage .edit-orbit {
+  bottom: 9px;
+  right: 10px;
+  left: auto;
+  color: var(--muted);
+}
+.cut-slider {
+  width: 100%;
+  height: 24px;
+  margin: 6px 0 13px;
+  accent-color: var(--action);
+  cursor: pointer;
+}
+.edit-options {
+  display: flex;
+  border-radius: 9px;
+  background: var(--hover);
+  padding: 3px;
+  margin-bottom: 7px;
+}
+.edit-options button {
+  flex: 1;
+  color: var(--muted);
+  font-size: 12px;
+  height: 32px;
+}
+.edit-options button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--raised);
+}
+.edit-summary {
+  background: var(--tint);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.edit-parts {
+  max-height: 30dvh;
+  overflow: auto;
+}
+.edit-parts small {
+  font-variant-numeric: tabular-nums;
+}

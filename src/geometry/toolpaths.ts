@@ -27,7 +27,7 @@ function beadGeometry() {
   return geometry
 }
 
-function beadMaterial(role: number, height: number, atlas: T.DataTexture) {
+function beadMaterial(role: number, atlas: T.DataTexture) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: {
@@ -35,14 +35,13 @@ function beadMaterial(role: number, height: number, atlas: T.DataTexture) {
       first: { value: 0 },
       count: { value: 0 },
       tone: { value: new T.Color(pathColors[role]) },
-      layerHeight: { value: height },
       top: { value: 0 },
     },
     depthFunc: T.LessDepth,
     vertexShader: `
       uniform highp sampler2D moves;
       uniform int first,count;
-      uniform float layerHeight,top;
+      uniform float top;
       varying vec3 shade;
       varying vec2 crossSection;
       void main(){
@@ -51,7 +50,7 @@ function beadMaterial(role: number, height: number, atlas: T.DataTexture) {
         int addr=(index+first)*2;
         ivec2 pixel=ivec2(addr % ${texelsPerRow}, addr / ${texelsPerRow});
         vec4 endpoints=texelFetch(moves,pixel,0);
-        vec2 section=texelFetch(moves,pixel+ivec2(1,0),0).xy;
+        vec3 section=texelFetch(moves,pixel+ivec2(1,0),0).xyz;
         vec2 delta=endpoints.zw-endpoints.xy;
         vec2 along=delta/max(length(delta),0.000001);
         vec2 across=vec2(-along.y,along.x);
@@ -62,7 +61,7 @@ function beadMaterial(role: number, height: number, atlas: T.DataTexture) {
         // Extend the ends to meet the next move at corners.
         vec2 xy=mix(endpoints.xy,endpoints.zw,.5+.5*corner.x)
               +width*(0.5*across*corner.y+0.16*along*corner.x);
-        float z=section.x-(1.-corner.z)*.5*layerHeight;
+        float z=section.x-(1.-corner.z)*.5*section.z;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(xy,z,1.);
         crossSection=corner.yz;
         vec3 key=normalize(vec3(-.57,.7,.51));
@@ -107,7 +106,7 @@ export function buildPaths(result: SliceResult, settings: Settings) {
   )
   const cursor = groups.map(() => 0)
   const [w, d] = settings.bed
-  for (const { segments: s, z, widths } of result.layers) {
+  for (const { segments: s, z, widths, height = settings.layerHeight } of result.layers) {
     for (let i = 0; i < s.length; i += 5) {
       const k = s[i + 4],
         b = buffers[k],
@@ -124,6 +123,7 @@ export function buildPaths(result: SliceResult, settings: Settings) {
         b[j + 3] = s[i + 3] - d / 2
         b[j + 4] = z
         b[j + 5] = widths[i / 5] > 0 ? widths[i / 5] : settings.nozzle * 1.05
+        b[j + 6] = height
       }
       cursor[k] += k === 0 ? 6 : 8
     }
@@ -159,7 +159,7 @@ export function buildPaths(result: SliceResult, settings: Settings) {
       T.FloatType,
     )
     atlas.needsUpdate = true
-    const material = beadMaterial(role, settings.layerHeight, atlas)
+    const material = beadMaterial(role, atlas)
     material.addEventListener('dispose', () => atlas.dispose())
     const geometry = beadGeometry()
     const solid = new T.Mesh(geometry, material)

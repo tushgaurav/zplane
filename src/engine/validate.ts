@@ -1,3 +1,4 @@
+import { validateExpert } from './processSettings'
 import { printerFor } from '../printers'
 import type { Settings } from './types'
 
@@ -24,6 +25,7 @@ export function validate(s: Settings) {
   if (!Array.isArray(s.bed) || s.bed.length !== 3) throw new Error('Invalid bed dimensions.')
   for (const value of s.bed) check('Bed size (mm)', value, 10, 2000)
   check('Nozzle diameter (mm)', s.nozzle, 0.15, 1.2)
+  if (s.expert !== undefined) validateExpert(s.expert, s.nozzle)
   check('Layer height (mm)', s.layerHeight, 0.04, Number((s.nozzle * 0.8).toFixed(3)))
   if (![s.walls, s.topLayers ?? 4, s.bottomLayers ?? 3].every(Number.isInteger)) {
     throw new Error('Layer and wall counts must be whole numbers.')

@@ -1,0 +1,209 @@
+.process-actions,
+.process-bar,
+.process-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.process-actions {
+  margin: -5px 0 8px;
+  color: var(--text);
+  gap: 4px;
+}
+.process-actions button,
+.manage-process button,
+.reset-process {
+  flex: 1;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.25;
+  padding: 8px 3px;
+}
+.process-actions button {
+  background: var(--hover);
+  font-weight: 550;
+}
+.process-actions .edited {
+  color: var(--accent);
+  background: var(--tint);
+}
+.process-actions svg,
+.manage-process svg,
+.reset-process svg {
+  width: 15px;
+  height: 15px;
+}
+@media (hover: hover) {
+  .process-actions button:hover,
+  .manage-process button:hover,
+  .reset-process:hover:not(:disabled),
+  .process-list button:hover {
+    background: var(--tint);
+    color: var(--accent);
+  }
+}
+.expert-dialog .spread {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.reset-process {
+  flex: none;
+  padding: 7px;
+  color: var(--accent);
+}
+.expert-dialog h4 {
+  color: var(--accent);
+  margin: 13px 0 4px;
+}
+.expert-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding: 14px 0 4px;
+}
+.expert-dialog .row {
+  scroll-margin-bottom: 62px;
+}
+.expert-dialog .num,
+.expert-dialog .row .select {
+  width: 122px;
+}
+.process-bar > button {
+  flex: 1;
+}
+.process-bar {
+  color: var(--text);
+}
+.process-library form {
+  margin-top: 20px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.process-library form p {
+  overflow-wrap: anywhere;
+  font-weight: 450;
+}
+.process-library form input {
+  margin-bottom: 0;
+  font-weight: 450;
+}
+.process-list {
+  max-height: min(32dvh, 248px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px -4px 5px;
+  padding: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.process-list button {
+  flex: none;
+  padding: 11px 12px;
+  gap: 12px;
+  min-width: 0;
+  text-align: left;
+  justify-content: start;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.process-list button span {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+}
+.process-list button strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.process-list button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.process-list button[aria-pressed='true'] svg:first-child {
+  fill: currentColor;
+}
+.process-snapshot {
+  display: grid;
+  gap: 4px;
+  border-radius: 9px;
+  background: var(--hover);
+  padding: 13px 15px;
+  font-size: 13px;
+  color: var(--text);
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.process-snapshot strong {
+  color: var(--ink);
+}
+.process-library .process-error {
+  color: var(--error);
+}
+.process-footer .primary {
+  flex: 1;
+}
+.process-footer .secondary {
+  height: 43px;
+}
+.process-footer .destructive {
+  background: var(--error);
+  color: var(--surface);
+  border-color: var(--error);
+}
+@media (hover: hover) {
+  .process-footer .destructive:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error) 88%, var(--ink));
+  }
+}
+@media (max-width: 420px) {
+  .process-bar {
+    gap: 4px;
+  }
+  .process-bar button {
+    gap: 4px;
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .process-list button {
+    gap: 5px;
+    padding: 10px 8px;
+  }
+  .process-list button small {
+    font-size: 11px;
+    white-space: normal;
+  }
+  .process-footer .secondary {
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .expert-dialog .num,
+  .expert-dialog .row .select {
+    width: 113px;
+  }
+  .expert-dialog .row {
+    font-size: 12px;
+  }
+}
+@media (max-width: 360px) {
+  .process-actions button {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .manage-process svg {
+    display: none;
+  }
+}
+@media (max-height: 780px) {
+  .expert-dialog .row {
+    height: 39px;
+  }
+  .expert-dialog h4 {
+    margin: 8px 0 2px;
+  }
+}

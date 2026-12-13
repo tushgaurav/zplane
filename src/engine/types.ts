@@ -1,3 +1,5 @@
+import type { ExpertSettings } from './processSettings'
+
 /** Single extruder, rectangular bed with a front-left origin. All distances are in mm. */
 export interface Settings {
   bed: [number, number, number]
@@ -23,6 +25,7 @@ export interface Settings {
   skirt?: boolean
   ironing?: boolean
   printer?: string
+  expert?: Partial<ExpertSettings>
 }
 
 export interface Layer {
@@ -32,6 +35,8 @@ export interface Layer {
   segments: Float32Array
   /** Slicer-provided bead width in mm, one entry per move. */
   widths: Float32Array
+  /** Bead height in mm for imported G-code. Sliced layers use the configured layer height. */
+  height?: number
 }
 
 export interface SliceResult {

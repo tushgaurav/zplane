@@ -1,0 +1,141 @@
+.library-actions,
+.library-search,
+.library footer {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.library-actions {
+  justify-content: flex-end;
+}
+.library .primary {
+  width: auto;
+  padding: 0 15px;
+  height: 38px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.library .destructive {
+  background: var(--error);
+  color: var(--surface);
+}
+.library-search {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--muted);
+}
+.library-search:focus-within {
+  border-color: var(--accent);
+}
+.library-search input {
+  background: transparent;
+  color: var(--ink);
+  border: none;
+  min-width: 0;
+  width: 100%;
+  outline: none;
+  font-size: 13px;
+}
+.library-empty {
+  padding: 48px 0 24px;
+  text-align: center;
+  max-width: 280px;
+  margin: auto;
+}
+.library-empty svg {
+  color: var(--accent);
+  width: 36px;
+  height: 36px;
+  margin-bottom: 15px;
+  stroke-width: 1.5;
+}
+.library-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 18px 0 12px;
+}
+.library article {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.library-open {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+  text-align: left;
+  border-radius: 0;
+  padding-bottom: 10px;
+}
+.library-open:focus-visible {
+  outline-offset: -2px;
+}
+.library-open img,
+.library-placeholder {
+  aspect-ratio: 1.9;
+  width: 100%;
+  grid-column: 1/-1;
+  margin-bottom: 5px;
+  background: var(--stage);
+  display: grid;
+  place-items: center;
+}
+.library-open strong,
+.library-open small,
+.library footer small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.library-open strong,
+.library-open small {
+  margin-left: 12px;
+}
+.library-open small {
+  grid-column: 1/-1;
+  margin-right: 10px;
+}
+.library-open > svg {
+  margin-right: 12px;
+  color: var(--muted);
+}
+.library footer {
+  border-top: 1px solid var(--line);
+  gap: 0;
+  padding: 3px 6px 3px 12px;
+}
+.library footer small {
+  margin-right: auto;
+  font-size: 11px;
+}
+.library p {
+  overflow-wrap: anywhere;
+}
+@media (hover: hover) {
+  .library-open:hover {
+    color: var(--accent);
+    background: var(--tint);
+  }
+}
+@media (max-width: 500px) {
+  .library-items {
+    grid-template-columns: 1fr;
+  }
+  .library .primary {
+    padding: 0 9px;
+  }
+  .library-search {
+    gap: 4px;
+    padding: 0 7px;
+  }
+  .library-search svg {
+    width: 15px;
+  }
+}
