@@ -42,6 +42,7 @@ import {
   Shapes,
   Trash2,
   TriangleAlert,
+  Type,
   Undo2,
   Upload,
   X,
@@ -76,6 +77,7 @@ import { Library } from './Library'
 import { Measure } from './Measure'
 import { AutoOrient, PrintCheck } from './AnalysisTools'
 import { Cut, Split, Repair } from './MeshTools'
+import { ModelingDialogs, modelingActions } from './ModelingTools'
 import './workspace-tools.css'
 import { Workspace, type MeasurementPoint, type Tool, type View } from './scene'
 import { slice, type SliceResult } from './engine'
@@ -96,6 +98,7 @@ const actions: [string, LucideIcon, string][] = [
   ['Cut', Scissors, 'C'],
   ['Split to Objects', Boxes, ''],
   ['Mesh Repair', Wrench, ''],
+  ...modelingActions,
 ]
 const pathDefaults = [false, true, true, true, true, true, true]
 
@@ -316,9 +319,11 @@ function App() {
     pickTool(name === 'Measure' ? 'measure' : 'select')
     if (name !== 'Measure') modal(name)
   }
-  function applyParts(replacements: Part[]) {
+  function applyParts(replacements: Part[], removed: string[] = []) {
     if (!part || !replacements.length) return
-    const parts = p.parts.flatMap((q) => (q.id === part.id ? replacements : [q]))
+    const parts = p.parts.flatMap((q) =>
+      q.id === part.id ? replacements : removed.includes(q.id) ? [] : [q],
+    )
     if (parts.length > 1024) {
       close()
       setToast('This edit would exceed the 1,024 object project limit.')
@@ -736,6 +741,8 @@ function App() {
                   {p.parts.length > 0 && <hr />}
                   <MenuItem label="Import Model" icon={Plus} onClick={openFile} />
                   <MenuItem label="Sample Library" icon={Shapes} onClick={() => modal('Sample Library')} />
+                  <MenuItem label="Add Shape" icon={Box} onClick={() => modal('Add Shape')} />
+                  <MenuItem label="Add 3D Text" icon={Type} onClick={() => modal('Add 3D Text')} />
                 </section>
               )}
             </div>
@@ -870,6 +877,7 @@ function App() {
                 {p.parts.length ? 'Show All' : 'Choose a File'}
               </button>
               <button onClick={() => modal('Sample Library')}>Browse Samples</button>
+              {!p.parts.length && <button onClick={() => modal('Add Shape')}>Add Shape</button>}
             </div>
           )}
           {show && (
@@ -1071,6 +1079,7 @@ function App() {
       {part && dialog === 'Mesh Repair' && (
         <Repair project={p} part={part} apply={applyParts} close={close} />
       )}
+      <ModelingDialogs name={dialog} project={p} part={part} add={add} apply={applyParts} close={close} />
       {dialog === 'Sample Library' && (
         <Dialog title={dialog} close={close} wide>
           <div className="samples">

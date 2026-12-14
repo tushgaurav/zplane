@@ -1,0 +1,45 @@
+.shape-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-bottom: 12px;
+}
+.edit-options button svg {
+  width: 15px;
+  flex: none;
+}
+.edit-options button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 6px;
+}
+.edit-panel .text-field {
+  background: var(--field);
+  border: 1px solid var(--border);
+  padding: 10px;
+  width: 100%;
+  border-radius: 7px;
+  margin-bottom: 12px;
+  font-size: 15px;
+}
+.edit-panel .edit-stage.compact {
+  height: clamp(130px, 24dvh, 210px);
+}
+.row .select.tool-select {
+  width: 190px;
+}
+.tool-select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.edit-panel > .primary {
+  margin-top: 4px;
+}
+.empty button:not(.primary) {
+  margin: 15px 9px 0;
+  color: var(--accent);
+  font-size: 13px;
+}
