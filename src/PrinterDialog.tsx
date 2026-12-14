@@ -189,6 +189,8 @@ export function PrinterDialog({
     maxBed: c.printer.maxBed,
     start: c.machine?.start,
     end: c.machine?.end,
+    pause: c.machine?.pause,
+    filament: c.machine?.filament,
   })
 
   return (

@@ -1,4 +1,5 @@
 import type { BufferGeometry } from 'three'
+import { checkActions, type LayerAction } from '../engine/layerActions'
 import { validate } from '../engine/validate'
 import { samples } from '../models'
 import { activeIndex, maxParts, maxPlates, platesOf } from '../plates'
@@ -8,12 +9,15 @@ import { prepareMesh } from './mesh'
 import type { ProjectData } from './project'
 
 type StoredPart = Omit<Part, 'geometry'> & { mesh?: string }
-type StoredPlate = { id: string; name?: string; parts: StoredPart[] }
+type StoredPlate = { id: string; name?: string; parts: StoredPart[]; actions?: LayerAction[] }
 type Shared = Pick<Project, 'name' | 'settings' | 'color' | 'price'>
 // Version 1 holds one plate in `parts`. Version 2 holds two or more in `plates`,
 // so a build that only knows version 1 refuses the file instead of dropping plates.
 type StoredProject = Shared &
-  ({ version: 1; parts: StoredPart[] } | { version: 2; plates: StoredPlate[]; active: number })
+  (
+    | { version: 1; parts: StoredPart[]; actions?: LayerAction[] }
+    | { version: 2; plates: StoredPlate[]; active: number }
+  )
 
 export function pack(project: Project): ProjectData {
   // Copies share the source mesh. Store it only once, before placement.
@@ -34,14 +38,21 @@ export function pack(project: Project): ProjectData {
     })
   const { name, settings, color, price } = project
   const shared = { name, settings, color, price }
+  // Layer actions are optional, so a file without any reads the same in older builds.
+  const actions = (list?: LayerAction[]) => (list?.length ? { actions: list } : {})
   const state: StoredProject = project.plates
     ? {
         ...shared,
         version: 2,
         active: activeIndex(project),
-        plates: platesOf(project).map((q) => ({ id: q.id, name: q.name, parts: store(q.parts) })),
+        plates: platesOf(project).map((q) => ({
+          id: q.id,
+          name: q.name,
+          parts: store(q.parts),
+          ...actions(q.actions),
+        })),
       }
-    : { ...shared, version: 1, parts: store(project.parts) }
+    : { ...shared, version: 1, parts: store(project.parts), ...actions(project.actions) }
   return { state, geometries }
 }
 
@@ -68,7 +79,8 @@ function checkState(s: StoredProject): StoredPlate[] {
   ) {
     throw new Error('Invalid project details.')
   }
-  const plates = s.version === 1 ? [{ id: 'plate', parts: s.parts }] : s.plates
+  const plates: StoredPlate[] =
+    s.version === 1 ? [{ id: 'plate', parts: s.parts, actions: s.actions }] : s.plates
   if (
     !Array.isArray(plates) ||
     plates.length > maxPlates ||
@@ -87,6 +99,7 @@ function checkState(s: StoredProject): StoredPlate[] {
     )
       throw new Error('Invalid plate list.')
     names.add(plate.id)
+    plate.actions = checkActions(plate.actions)
   }
   if (plates.reduce((n, q) => n + q.parts.length, 0) > maxParts) throw new Error('Invalid project details.')
   validate(s.settings)
@@ -139,7 +152,12 @@ export function unpack(data: ProjectData): Project {
       }
       return { ...part, geometry }
     })
-  const plates = stored.map((q) => ({ id: q.id, name: q.name, parts: load(q.parts) }))
+  const plates = stored.map((q) => ({
+    id: q.id,
+    name: q.name,
+    parts: load(q.parts),
+    ...(q.actions && { actions: q.actions }),
+  }))
   const active = state.version === 2 ? state.active : 0
   const { name, settings, color, price } = state
   return {
@@ -148,6 +166,7 @@ export function unpack(data: ProjectData): Project {
     color,
     price,
     parts: plates[active].parts,
+    actions: plates[active].actions,
     plates: state.version === 2 ? plates : undefined,
     active: state.version === 2 ? active : undefined,
   }

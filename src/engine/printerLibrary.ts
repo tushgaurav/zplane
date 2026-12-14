@@ -26,7 +26,7 @@ export function parseSavedPrinter(value: unknown): SavedPrinter {
   const machine = p.machine as MachineSettings
   validateMachine({ printer: name, machine })
   if (builtIn) {
-    if (p.bed !== undefined || (machine.start === undefined && machine.end === undefined))
+    if (p.bed !== undefined || !Object.values(machine).some((v) => v !== undefined))
       throw new Error('A built-in printer file may only hold start and end G-code.')
     return { format: 'zplane.printer', version: 1, name, machine: cleanMachine(machine)! }
   }

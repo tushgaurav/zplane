@@ -28,6 +28,9 @@ export type Draft = MachineDefinition & {
   bed: XYZ
   start?: string
   end?: string
+  /** Layer action commands, kept as they are. */
+  pause?: string
+  filament?: string
 }
 
 export function downloadPrinter(entry: SavedPrinter) {
@@ -87,6 +90,8 @@ export function MachineEditor({
             },
         start: d.start,
         end: d.end,
+        pause: d.pause,
+        filament: d.filament,
       })
       if (builtIn) {
         save(

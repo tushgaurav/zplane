@@ -49,6 +49,10 @@ export interface MachineSettings {
   definition?: MachineDefinition
   start?: string
   end?: string
+  /** Commands for a Pause layer action. Absent means the flavor's default. */
+  pause?: string
+  /** Commands for a Change Filament layer action. Absent means the flavor's default. */
+  filament?: string
 }
 
 export interface Layer {
