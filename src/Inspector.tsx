@@ -21,7 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { ProcessTools } from './ProcessTools'
-import { automatic } from './engine/processSettings'
+import { automatic, nozzleBound } from './engine/processSettings'
 import { printerFor, printers } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
 import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
@@ -150,6 +150,13 @@ export function Inspector({
               onChange={(v) => update({ pattern: v.toLowerCase() as Settings['pattern'] })}
             />
           </Row>
+          {toggle('spiral', 'Spiral vase', Cylinder)}
+          {s.spiral && (
+            <p className="vase-note">
+              Prints one outer wall that rises continuously. Wall loops, infill, top layers, brim, skirt and
+              supports are ignored, and the base is left open.
+            </p>
+          )}
           {advanced && (
             <>
               {num('topLayers', 'Top layers', GalleryVerticalEnd, 0, 50, '', 1, 0, true)}
@@ -169,9 +176,9 @@ export function Inspector({
               <Row label="Support style" icon={ChartNoAxesColumn}>
                 <Select
                   label="Support style"
-                  value={s.supportStyle === 'tree' ? 'Tree' : 'Grid'}
-                  options={['Grid', 'Tree']}
-                  onChange={(v) => update({ supportStyle: v === 'Tree' ? 'tree' : 'grid' })}
+                  value={{ grid: 'Grid', tree: 'Tree', organic: 'Organic' }[s.supportStyle ?? 'grid']}
+                  options={['Grid', 'Tree', 'Organic']}
+                  onChange={(v) => update({ supportStyle: v.toLowerCase() as Settings['supportStyle'] })}
                 />
               </Row>
               {num('supportAngle', 'Support angle', Scan, 0, 90, '°')}
@@ -217,7 +224,7 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
   const nozzle = selected.nozzles.includes(diameter) ? diameter : 0.4
   const bed = selected.brand ? selected.bed : customBed
   const expert = { ...s.expert }
-  if (nozzle !== s.nozzle) delete expert.lineWidth
+  if (nozzle !== s.nozzle) for (const key of nozzleBound) delete expert[key]
   const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
   return (
     <>
@@ -298,6 +305,9 @@ function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Pa
             layerHeight: nozzle === s.nozzle ? s.layerHeight : +(nozzle * 0.5).toFixed(2),
             nozzleTemp: Math.min(s.nozzleTemp, selected.maxNozzle),
             bedTemp: Math.min(s.bedTemp, selected.maxBed),
+            firstNozzleTemp: s.firstNozzleTemp && Math.min(s.firstNozzleTemp, selected.maxNozzle),
+            firstBedTemp:
+              s.firstBedTemp === undefined ? undefined : Math.min(s.firstBedTemp, selected.maxBed),
             retraction: selected.name === s.printer || !selected.brand ? s.retraction : selected.retraction,
           })
         }
@@ -325,6 +335,8 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
                 material: m.name,
                 nozzleTemp: m.nozzleTemp,
                 bedTemp: Math.min(m.bedTemp, profile.maxBed),
+                firstNozzleTemp: undefined,
+                firstBedTemp: undefined,
                 fan: m.fan,
                 speed: m.name === 'TPU' ? 25 : s.material === 'TPU' ? 50 : s.speed,
               })
@@ -375,6 +387,25 @@ function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) =
           max={profile.maxBed}
           unit="°C"
           onChange={(bedTemp) => set({ ...s, bedTemp })}
+        />
+      </Row>
+      <Row label="First layer nozzle" icon={Thermometer}>
+        <Num
+          label="First layer nozzle"
+          value={s.firstNozzleTemp ?? s.nozzleTemp}
+          min={150}
+          max={profile.maxNozzle}
+          unit="°C"
+          onChange={(t) => set({ ...s, firstNozzleTemp: t === s.nozzleTemp ? undefined : t })}
+        />
+      </Row>
+      <Row label="First layer bed" icon={Thermometer}>
+        <Num
+          label="First layer bed"
+          value={s.firstBedTemp ?? s.bedTemp}
+          max={profile.maxBed}
+          unit="°C"
+          onChange={(t) => set({ ...s, firstBedTemp: t === s.bedTemp ? undefined : t })}
         />
       </Row>
       <Row label="Cost per kilogram" icon={Coins}>
