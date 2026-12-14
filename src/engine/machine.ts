@@ -1,5 +1,5 @@
 import { printerFor, printers } from '../printers'
-import type { MachineDefinition, MachineSettings, Settings } from './types'
+import type { MachineDefinition, MachineSettings, MotionLimits, Settings } from './types'
 
 export const gcodeLimit = 16384
 export const nameLimit = 56
@@ -58,6 +58,13 @@ export type GcodeContext = {
   initial_extruder: number
   first_layer_print_min?: [number, number]
   first_layer_print_max?: [number, number]
+  printer_preset?: string
+  // Derived from the values above in renderGcode.
+  first_layer_print_size?: [number, number]
+  print_bed_min?: [number, number]
+  print_bed_max?: [number, number]
+  print_bed_size?: [number, number]
+  chamber_temperature?: number
 }
 
 // Documented Zplane names first, followed by the OrcaSlicer and PrusaSlicer spellings.
@@ -94,7 +101,11 @@ export const placeholders: { name: keyof GcodeContext; help: string; aliases: st
   { name: 'park_z', help: 'Safe Z for the end, 5 mm above the print', aliases: [] },
   { name: 'max_layer_z', help: 'Height of the last layer in mm', aliases: [] },
   { name: 'layer_count', help: 'Number of layers', aliases: ['total_layer_count'] },
-  { name: 'initial_extruder', help: 'Always 0', aliases: ['initial_tool', 'current_extruder'] },
+  {
+    name: 'initial_extruder',
+    help: 'Always 0',
+    aliases: ['initial_tool', 'current_extruder', 'initial_no_support_extruder'],
+  },
   {
     name: 'first_layer_print_min',
     help: 'Front-left corner of layer 1 as [0] for X and [1] for Y',
@@ -105,9 +116,38 @@ export const placeholders: { name: keyof GcodeContext; help: string; aliases: st
     help: 'Back-right corner of layer 1 as [0] for X and [1] for Y',
     aliases: [],
   },
+  { name: 'first_layer_print_size', help: 'Size of layer 1 as [0] for X and [1] for Y', aliases: [] },
+  { name: 'print_bed_min', help: 'Front-left bed corner, always 0 as [0] and [1]', aliases: [] },
+  { name: 'print_bed_max', help: 'Back-right bed corner as [0] for X and [1] for Y', aliases: [] },
+  { name: 'print_bed_size', help: 'Bed size as [0] for X and [1] for Y', aliases: [] },
+  { name: 'printer_preset', help: 'Printer name', aliases: [] },
+  {
+    name: 'chamber_temperature',
+    help: 'Always 0. Zplane does not heat a chamber',
+    aliases: ['overall_chamber_temperature'],
+  },
 ]
 const lookup = new Map(placeholders.flatMap((p) => [p.name, ...p.aliases].map((a) => [a, p.name])))
-const extruderIndex = ['0', 'initial_extruder', 'initial_tool', 'current_extruder']
+const extruderIndex = [
+  '0',
+  'initial_extruder',
+  'initial_tool',
+  'current_extruder',
+  'initial_no_support_extruder',
+]
+
+function derive(c: GcodeContext): GcodeContext {
+  const min = c.first_layer_print_min,
+    max = c.first_layer_print_max
+  return {
+    ...c,
+    ...(min && max && { first_layer_print_size: [max[0] - min[0], max[1] - min[1]] }),
+    print_bed_min: [0, 0],
+    print_bed_max: [c.bed_x, c.bed_y],
+    print_bed_size: [c.bed_x, c.bed_y],
+    chamber_temperature: 0,
+  }
+}
 
 const sample: GcodeContext = {
   nozzle_temperature: 205,
@@ -129,14 +169,16 @@ const sample: GcodeContext = {
   initial_extruder: 0,
   first_layer_print_min: [100, 100],
   first_layer_print_max: [120, 120],
+  printer_preset: 'Printer',
 }
 
 const format = (value: number | string) =>
   typeof value === 'number' ? String(Number(value.toFixed(3))) : value.replace(/[^a-zA-Z0-9 +._-]/g, '')
 
 /** Replaces placeholders. Returns every problem instead of writing anything unexpanded. */
-export function renderGcode(text: string, context: GcodeContext = sample) {
+export function renderGcode(text: string, base: GcodeContext = sample) {
   const errors: string[] = []
+  const context = derive(base)
   const output = text
     .split('\n')
     .map((line, i) => {
@@ -154,10 +196,9 @@ export function renderGcode(text: string, context: GcodeContext = sample) {
           }
           let [, name, index] = match
           name = name.toLowerCase()
-          if (!lookup.has(name) && name.endsWith('_0') && !index) {
-            name = name.slice(0, -2)
-            index = '0'
-          }
+          // The legacy [name_0] spelling means [name][0].
+          const legacy = /^(.+)_([01])$/.exec(name)
+          if (!lookup.has(name) && legacy && !index) [, name, index] = legacy
           const key = lookup.get(name)
           if (!key) {
             problem(`unknown placeholder ${token}`)
@@ -249,9 +290,40 @@ export const definitionLimits = {
   maxBed: { label: 'Maximum bed temperature', min: 0, max: 150 },
 }
 
+// Ranges cover every bundled OrcaSlicer profile that passes the library checks.
+export const optionalLimits = {
+  retractSpeed: { label: 'Retraction speed', min: 1, max: 120 },
+  zHop: { label: 'Z-hop', min: 0, max: 5 },
+}
+export const motionLimits: Record<keyof MotionLimits, { label: string; min: number; max: number }> = {
+  speedXY: { label: 'Maximum XY speed', min: 10, max: 2000 },
+  speedZ: { label: 'Maximum Z speed', min: 0.5, max: 200 },
+  speedE: { label: 'Maximum extruder speed', min: 1, max: 500 },
+  accelXY: { label: 'Maximum XY acceleration', min: 50, max: 100000 },
+  accelZ: { label: 'Maximum Z acceleration', min: 5, max: 50000 },
+  accelE: { label: 'Maximum extruder acceleration', min: 50, max: 100000 },
+  accelPrint: { label: 'Print acceleration', min: 50, max: 100000 },
+  accelTravel: { label: 'Travel acceleration', min: 50, max: 100000 },
+  accelRetract: { label: 'Retraction acceleration', min: 50, max: 100000 },
+  jerkXY: { label: 'XY jerk', min: 0, max: 100 },
+  jerkZ: { label: 'Z jerk', min: 0, max: 50 },
+  jerkE: { label: 'Extruder jerk', min: 0, max: 100 },
+}
+
+function inRange(n: unknown, { label, min, max }: { label: string; min: number; max: number }) {
+  if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max)
+    throw new Error(`${label} must be between ${min} and ${max}.`)
+}
+
+export function validateMotion(value: unknown): MotionLimits {
+  const m = plainObject(value, Object.keys(motionLimits), 'Invalid motion limits.')
+  for (const [key, limit] of Object.entries(motionLimits)) if (m[key] !== undefined) inRange(m[key], limit)
+  return m as MotionLimits
+}
+
 export function validateDefinition(value: unknown): MachineDefinition {
   const keys = ['flavor', 'nozzles', 'retraction', 'maxNozzle', 'maxBed']
-  const d = plainObject(value, keys, 'Invalid printer definition.')
+  const d = plainObject(value, [...keys, 'retractSpeed', 'zHop', 'motion'], 'Invalid printer definition.')
   if (keys.some((k) => !Object.hasOwn(d, k))) throw new Error('This printer definition is incomplete.')
   if (d.flavor !== 'marlin' && d.flavor !== 'klipper') throw new Error('Choose Marlin or Klipper G-code.')
   const { nozzles } = d
@@ -263,11 +335,9 @@ export function validateDefinition(value: unknown): MachineDefinition {
     nozzles.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n < 0.15 || n > 1.2)
   )
     throw new Error('Choose between 1 and 12 nozzle sizes from 0.15 to 1.2 mm.')
-  for (const [key, { label, min, max }] of Object.entries(definitionLimits)) {
-    const n = d[key]
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < min || n > max)
-      throw new Error(`${label} must be between ${min} and ${max}.`)
-  }
+  for (const [key, limit] of Object.entries(definitionLimits)) inRange(d[key], limit)
+  for (const [key, limit] of Object.entries(optionalLimits)) if (d[key] !== undefined) inRange(d[key], limit)
+  if (d.motion !== undefined) validateMotion(d.motion)
   return d as unknown as MachineDefinition
 }
 
@@ -302,7 +372,16 @@ export function sameMachine(a?: MachineSettings, b?: MachineSettings) {
 function canonical(m?: MachineSettings) {
   const d = m?.definition
   return [
-    d && [d.flavor, [...d.nozzles].sort(), d.retraction, d.maxNozzle, d.maxBed],
+    d && [
+      d.flavor,
+      [...d.nozzles].sort(),
+      d.retraction,
+      d.maxNozzle,
+      d.maxBed,
+      d.retractSpeed ?? null,
+      d.zHop ?? null,
+      d.motion ? Object.entries(d.motion).sort() : null,
+    ],
     m?.start ?? null,
     m?.end ?? null,
   ]

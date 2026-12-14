@@ -49,6 +49,8 @@ function parameters(s: Settings, maxZ: number) {
   const [bed_width, bed_depth, bed_height] = s.bed
   const printer = printerOf(s)
   const accel = printer?.brand && printer.output === 'marlin' ? 500 : 1500
+  // A user printer may carry its firmware limits. Unset values keep the defaults above.
+  const motion = s.machine?.definition?.motion ?? {}
   // Feature widths left unset follow line_width inside the kernel.
   const width = (key: 'firstLineWidth' | 'outerLineWidth' | 'innerLineWidth') => s.expert?.[key] ?? 0
   return {
@@ -87,10 +89,18 @@ function parameters(s: Settings, maxZ: number) {
     first_layer_speed: expert.firstSpeed,
     bridge_speed: expert.bridgeSpeed,
     travel_speed: s.travelSpeed ?? auto.travelSpeed,
-    machine_accel_print: accel,
-    machine_accel_travel: accel,
-    machine_max_accel_xy: accel,
-    machine_max_speed_z: 5,
+    machine_accel_print: motion.accelPrint ?? accel,
+    machine_accel_travel: motion.accelTravel ?? accel,
+    machine_max_accel_xy: motion.accelXY ?? accel,
+    machine_max_speed_z: motion.speedZ ?? 5,
+    ...(motion.speedXY && { machine_max_speed_xy: motion.speedXY }),
+    ...(motion.speedE && { machine_max_speed_e: motion.speedE }),
+    ...(motion.accelZ && { machine_max_accel_z: motion.accelZ }),
+    ...(motion.accelE && { machine_max_accel_e: motion.accelE }),
+    ...(motion.accelRetract && { machine_accel_retract: motion.accelRetract }),
+    ...(motion.jerkXY !== undefined && { machine_jerk_xy: motion.jerkXY }),
+    ...(motion.jerkZ !== undefined && { machine_jerk_z: motion.jerkZ }),
+    ...(motion.jerkE !== undefined && { machine_jerk_e: motion.jerkE }),
     nozzle_temp: Math.round(s.nozzleTemp),
     bed_temp: Math.round(s.bedTemp),
     first_layer_nozzle_temp: s.firstNozzleTemp === undefined ? -1 : Math.round(s.firstNozzleTemp),
@@ -184,6 +194,7 @@ function gcodeContext(s: Settings, layers: Layer[], first: string): GcodeContext
     max_layer_z: z,
     layer_count: layers.length,
     initial_extruder: 0,
+    printer_preset: s.printer,
     ...(min[0] <= max[0] && { first_layer_print_min: min, first_layer_print_max: max }),
   }
 }
@@ -290,6 +301,7 @@ export async function runSlice(
     throw new Error('Choose a taller layer height to stay below 5,000 layers.')
   // A1 profiles use the local toolpaths for preview only. Bambu Studio handles machine routines.
   const exportCode = !estimatesOnly && printerOf(settings)?.output !== '3mf'
+  const zFeed = 'F' + Math.round(Math.min(settings.machine?.definition?.motion?.speedZ ?? 5, 50) * 60)
   const slicer = await createSlicer()
   const layers: Layer[] = [],
     chunks: string[] = []
@@ -304,8 +316,8 @@ export async function runSlice(
       onLayer(layer) {
         // The final callback contains the footer only.
         // The kernel uses XY travel feed even for vertical moves. Set a
-        // separate 5 mm/s ceiling on pure Z moves for lead-screw machines.
-        if (exportCode) chunks.push(layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F300'))
+        // separate ceiling on pure Z moves, 5 mm/s unless the printer sets its own limit.
+        if (exportCode) chunks.push(layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 ' + zFeed))
         if (layer.idx < 0 || !layer.paths.length) return
         totalSegments += layer.paths.length / 8
         if (totalSegments > 5_000_000)
