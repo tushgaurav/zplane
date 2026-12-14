@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { SliceResult, Settings } from '../engine'
+import { moveValue, ramp, roleCounts, type ColorMode } from './insights'
 
 export const pathColors = ['#98a6ba', '#325eff', '#527ff9', '#ef963a', '#14af9a', '#a558df', '#ed5e81']
 
@@ -27,6 +28,9 @@ function beadGeometry() {
   return geometry
 }
 
+const placeholder = new T.DataTexture(new Float32Array(1), 1, 1, T.RedFormat, T.FloatType)
+placeholder.needsUpdate = true
+
 function beadMaterial(role: number, atlas: T.DataTexture) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
@@ -36,13 +40,21 @@ function beadMaterial(role: number, atlas: T.DataTexture) {
       count: { value: 0 },
       tone: { value: new T.Color(pathColors[role]) },
       top: { value: 0 },
+      // Continuous color modes read one value per move from a second texture.
+      values: { value: placeholder },
+      graded: { value: false },
+      low: { value: 0 },
+      span: { value: 1 },
+      stops: { value: ramp.map((c) => new T.Color(c)) },
     },
     depthFunc: T.LessDepth,
     vertexShader: `
-      uniform highp sampler2D moves;
+      uniform highp sampler2D moves,values;
       uniform int first,count;
-      uniform float top;
-      varying vec3 shade;
+      uniform float top,low,span;
+      uniform bool graded;
+      uniform vec3 tone,stops[${ramp.length}];
+      varying vec3 shade,tint;
       varying vec2 crossSection;
       void main(){
         int index=gl_InstanceID*${blockSize}+gl_VertexID/8;
@@ -64,14 +76,22 @@ function beadMaterial(role: number, atlas: T.DataTexture) {
         float z=section.x-(1.-corner.z)*.5*section.z;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(xy,z,1.);
         crossSection=corner.yz;
+        tint=tone;
+        if(graded){
+          int at=index+first;
+          float v=texelFetch(values,ivec2(at % ${texelsPerRow},at / ${texelsPerRow}),0).r;
+          float x=clamp((v-low)/span,0.,1.)*${ramp.length - 1}.;
+          int i=min(int(x),${ramp.length - 2});
+          // Moves without a value stay grey.
+          tint=v>0.?mix(stops[i],stops[i+1],x-float(i)):vec3(.35);
+        }
         vec3 key=normalize(vec3(-.57,.7,.51));
         shade=vec3(dot(normalMatrix*vec3(across,0.),key),
                    dot(normalMatrix*vec3(0.,0.,1.),key),
                    smoothstep(top-65.,top,section.x));
       }`,
     fragmentShader: `
-      uniform vec3 tone;
-      varying vec3 shade;
+      varying vec3 shade,tint;
       varying vec2 crossSection;
       void main(){
         // Fade the fine filament grooves when a layer is smaller than a pixel.
@@ -84,7 +104,7 @@ function beadMaterial(role: number, atlas: T.DataTexture) {
         float light=dot(normal/max(length(normal),.001),shade.xy);
         float diffuse=.42+.77*max(light,0.)+.08*light;
         float groove=1.-.28*detail*smoothstep(.50,1.,edge);
-        vec3 color=(tone*diffuse+vec3(.095,.12,.17)*pow(max(light,0.),6.))
+        vec3 color=(tint*diffuse+vec3(.095,.12,.17)*pow(max(light,0.),6.))
                   *groove*mix(.63,1.,shade.z);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
@@ -129,6 +149,11 @@ export function buildPaths(result: SliceResult, settings: Settings) {
     }
   }
   const root = new T.Group()
+  // Moves of each role before the current one, when the layer is drawn up to one move.
+  let partial: number[] | undefined
+  const end = (role: number, layer: number) =>
+    partial ? groups[role].ends[layer - 1] + partial[role] : groups[role].ends[layer]
+  const materials: (T.ShaderMaterial | undefined)[] = []
   const updates = groups.map(({ ends, count }, role) => {
     if (!count) return
     const moves = buffers[role]
@@ -147,7 +172,7 @@ export function buildPaths(result: SliceResult, settings: Settings) {
       root.add(travel)
       return (layer: number, solo: boolean, visible: boolean) => {
         const start = solo ? ends[layer - 1] : 0
-        geometry.setDrawRange(start * 2, (ends[layer] - start) * 2)
+        geometry.setDrawRange(start * 2, (end(0, layer) - start) * 2)
         travel.visible = visible
       }
     }
@@ -159,15 +184,18 @@ export function buildPaths(result: SliceResult, settings: Settings) {
       T.FloatType,
     )
     atlas.needsUpdate = true
-    const material = beadMaterial(role, atlas)
-    material.addEventListener('dispose', () => atlas.dispose())
+    const material = (materials[role] = beadMaterial(role, atlas))
+    material.addEventListener('dispose', () => {
+      atlas.dispose()
+      if (material.uniforms.values.value !== placeholder) material.uniforms.values.value.dispose()
+    })
     const geometry = beadGeometry()
     const solid = new T.Mesh(geometry, material)
     solid.frustumCulled = false
     root.add(solid)
     return (layer: number, solo: boolean, visible: boolean) => {
       const first = solo ? ends[layer - 1] : 0
-      const length = ends[layer] - first
+      const length = end(role, layer) - first
       material.uniforms.top.value = result.layers[layer - 1].z
       material.uniforms.first.value = first
       material.uniforms.count.value = length
@@ -175,10 +203,57 @@ export function buildPaths(result: SliceResult, settings: Settings) {
       geometry.instanceCount = Math.ceil(length / blockSize)
     }
   })
+  // The nozzle marker for the move scrubber. Drawn over the paths so it is never hidden.
+  const nozzle = new T.Mesh(
+    new T.ConeGeometry(0.9, 3, 20).rotateX(-Math.PI / 2).translate(0, 0, 1.5),
+    new T.MeshBasicMaterial({ color: '#ff3d71', depthTest: false, transparent: true, opacity: 0.9 }),
+  )
+  nozzle.renderOrder = 2
+  nozzle.visible = false
+  root.add(nozzle)
+  let mode: ColorMode = 'feature'
   return {
     root,
-    update(layer: number, solo: boolean, paths: boolean[]) {
+    /** Draw up to `layer`. With `moves`, that layer stops after its first `moves` moves. */
+    update(layer: number, solo: boolean, paths: boolean[], moves?: number) {
+      const current = result.layers[layer - 1]
+      partial = moves === undefined ? undefined : roleCounts(current, moves)
       updates.forEach((update, role) => update?.(layer, solo, paths[role]))
+      nozzle.visible = !!moves
+      if (moves) {
+        const i = (moves - 1) * 5
+        nozzle.position.set(current.segments[i + 2] - w / 2, current.segments[i + 3] - d / 2, current.z)
+      }
+    },
+    /** Color the beads by a per-move value between `low` and `high`, or by feature. */
+    colorize(next: ColorMode, low = 0, high = 1) {
+      materials.forEach((material, role) => {
+        if (!material) return
+        const u = material.uniforms
+        u.graded.value = next !== 'feature'
+        u.low.value = low
+        u.span.value = Math.max(high - low, 1e-6)
+        if (next === mode || next === 'feature') return
+        // One float per move in drawing order, read with the same index as the atlas.
+        const values = new Float32Array(Math.ceil(groups[role].count / texelsPerRow) * texelsPerRow)
+        let k = 0
+        for (const layer of result.layers) {
+          const s = layer.segments
+          for (let i = 0; i < s.length / 5; i++)
+            if (s[i * 5 + 4] === role) values[k++] = moveValue(layer, i, next) || 0
+        }
+        if (u.values.value !== placeholder) u.values.value.dispose()
+        const texture = new T.DataTexture(
+          values,
+          texelsPerRow,
+          values.length / texelsPerRow,
+          T.RedFormat,
+          T.FloatType,
+        )
+        texture.needsUpdate = true
+        u.values.value = texture
+      })
+      if (next !== 'feature') mode = next
     },
   }
 }

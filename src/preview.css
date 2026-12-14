@@ -1,0 +1,222 @@
+/* Preview insights: color legend, feature breakdown, layer time chart and move scrubber. */
+.preview-insights {
+  padding-top: 0;
+}
+.color-legend .row .select {
+  width: 150px;
+}
+.ramp {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.ramp i {
+  height: 9px;
+  border-radius: 5px;
+}
+.ramp span {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ramp small {
+  color: var(--muted);
+}
+.ramp p {
+  margin: 0;
+  font-size: 12px;
+}
+.breakdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.breakdown th,
+.breakdown td {
+  padding: 4px 3px;
+  text-align: right;
+  white-space: nowrap;
+}
+.breakdown thead th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11.5px;
+}
+.breakdown :is(th, td):first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.breakdown :is(th, td):last-child {
+  padding-right: 0;
+  width: 1px;
+}
+.breakdown tbody tr {
+  border-top: 1px solid var(--line);
+}
+.breakdown tfoot th {
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+}
+.breakdown td:first-child :is(button, span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.breakdown td:first-child span {
+  cursor: help;
+  color: var(--muted);
+}
+.breakdown td:first-child button:hover {
+  color: var(--accent);
+}
+.breakdown td i {
+  width: 12px;
+  height: 5px;
+  border-radius: 3px;
+  flex: none;
+  background: var(--switch);
+}
+.breakdown tr.off td:not(:last-child) {
+  opacity: 0.5;
+}
+.breakdown .switch {
+  transform: scale(0.82);
+  transform-origin: right center;
+}
+.breakdown p {
+  font-size: 12px;
+}
+.preview-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 135px;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: min(65%, 550px);
+  padding: 6px 9px 5px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  --chart-bar: color-mix(in srgb, var(--accent) 52%, var(--surface));
+  --chart-short: var(--warning);
+  --chart-mark: var(--ink);
+}
+.layer-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.layer-chart canvas {
+  flex: 1;
+  width: 0;
+  height: 30px;
+  cursor: pointer;
+  touch-action: none;
+}
+.chart-readout {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 96px;
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.chart-readout strong {
+  color: var(--ink);
+}
+.chart-readout small {
+  color: var(--warning);
+  cursor: help;
+}
+.move-scrubber {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+}
+.move-scrubber .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.move-scrubber .icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.move-scrubber input {
+  flex: 1;
+  min-width: 60px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.move-readout {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.move-readout span:nth-child(2) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+.move-readout i {
+  width: 10px;
+  height: 4px;
+  border-radius: 2px;
+}
+@media (max-width: 1020px) {
+  .preview-dock {
+    width: 93%;
+  }
+}
+@media (max-width: 760px) {
+  .preview-dock {
+    bottom: 72px;
+    padding: 5px 7px;
+  }
+  /* Keep the zoom tools above the dock and leave the corner to it. */
+  .stage:has(.preview-dock) .view-tools {
+    bottom: 170px;
+  }
+  .move-readout {
+    gap: 2px 9px;
+    font-size: 11.5px;
+  }
+  .move-readout span:nth-child(n + 5) {
+    display: none;
+  }
+  .stage:has(.preview-dock) .axes {
+    display: none;
+  }
+  .layer-chart canvas {
+    height: 24px;
+  }
+  .chart-readout {
+    width: 78px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 580px) and (min-width: 761px) {
+  .preview-dock {
+    width: 72%;
+    bottom: 104px;
+  }
+}

@@ -1,7 +1,6 @@
 import { Clock3, Cylinder, Layers, FolderOpen } from 'lucide-react'
 import { Row } from './controls'
 import { duration, fmt } from './project'
-import { PathFilters } from './Inspector'
 import type { GcodeView } from './io/gcode'
 
 export function GcodePanel({
@@ -65,7 +64,6 @@ export function GcodePanel({
           {w}
         </p>
       ))}
-      <PathFilters paths={paths} setPaths={setPaths} />
       <p>
         Read-only preview on the current plate. Layers follow the slicer’s markers, or extrusion height when a
         file has none. Travel and line widths are approximate. Machine macros are ignored.

@@ -108,6 +108,8 @@ import { MenuItem, IconButton, Dialog, Row } from './controls'
 import { Inspector, PreviewInfo } from './Inspector'
 import { ThemePicker, useTheme } from './ThemePicker'
 import { Transform, Compare, tools } from './Tools'
+import { LayerChart, MoveScrubber, PreviewInsights, usePreviewInsights } from './PreviewTools'
+import { expertDefaults } from './engine/processSettings'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -181,6 +183,8 @@ function App() {
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && (external ?? result)
+  const insights = usePreviewInsights(show || undefined, layer, paths),
+    { color: tint, moves } = insights
   const output = printerOf(s)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
@@ -618,8 +622,10 @@ function App() {
         layer,
         paths,
         solo,
+        color: tint,
+        moves,
       }),
-    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme],
+    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme, tint, moves],
   )
   useEffect(() => {
     restore()
@@ -714,6 +720,10 @@ function App() {
         if (k === 'arrowup' || k === 'arrowdown') {
           e.preventDefault()
           setLayer((n) => Math.max(1, Math.min(show.layers.length, n + (k === 'arrowup' ? 1 : -1))))
+        }
+        if (k === 'arrowleft' || k === 'arrowright') {
+          e.preventDefault()
+          insights.step(k === 'arrowright' ? 1 : -1)
         }
         return
       }
@@ -1056,6 +1066,22 @@ function App() {
             </div>
           )}
           {show && (
+            <div className="floating preview-dock">
+              {show.layers[0]?.seconds !== undefined && (
+                <LayerChart
+                  result={show}
+                  layer={layer}
+                  setLayer={(n) => {
+                    setPlaying(false)
+                    setLayer(n)
+                  }}
+                  minimum={external ? undefined : (s.expert?.minLayerTime ?? expertDefaults(s).minLayerTime)}
+                />
+              )}
+              <MoveScrubber insights={insights} result={show} layer={layer} />
+            </div>
+          )}
+          {show && (
             <div className="floating layer-control">
               <IconButton
                 label={playing ? 'Pause' : 'Play Layers'}
@@ -1217,6 +1243,16 @@ function App() {
               />
             ) : (
               <Inspector project={p} change={change} compare={compare} />
+            )}
+            {show && (
+              <PreviewInsights
+                insights={insights}
+                result={show}
+                paths={paths}
+                setPaths={setPaths}
+                imported={!!external}
+                gramsPerMm={show.grams > 0 && show.meters > 0 ? show.grams / (show.meters * 1000) : 0}
+              />
             )}
           </div>
           <div className="slice-action">
