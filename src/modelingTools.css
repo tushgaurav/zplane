@@ -43,3 +43,6 @@
   color: var(--accent);
   font-size: 13px;
 }
+.edit-stage small:empty {
+  display: none;
+}
