@@ -124,7 +124,7 @@ const sections: [string, Field[]][] = [
       'gapFillSpeed',
     ],
   ],
-  ['Travel', ['retractSpeed', 'zHop', 'minTravel', 'avoidCrossing', 'reduceInfillRetraction']],
+  ['Travel', ['retractSpeed', 'zHop', 'minTravel', 'avoidCrossing', 'reduceInfillRetraction', 'orderInfill']],
   [
     'Supports',
     [
@@ -161,6 +161,8 @@ const notes: Partial<Record<Field, string>> = {
     'A solid floor, then one outer wall that rises continuously. No infill, top layers, supports or raft.',
   pressureAdvance: '0 keeps the printer’s own value.',
   minTravel: 'Shorter travel moves skip the retraction.',
+  reduceInfillRetraction: 'Travel between infill lines skips the retraction unless it crosses a wall.',
+  orderInfill: 'Prints the lines of each infill area in the nearest order, in both directions.',
   interfaceSpacing: '0 prints a solid interface.',
 }
 
@@ -204,6 +206,7 @@ function ExpertDialog({ settings: s, update }: Props) {
         'sparseLineWidth',
         'bridgeFlow',
         'raftLayers',
+        'orderInfill',
       ].includes(key)
     )
       return 'Not used in spiral vase mode.'

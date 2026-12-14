@@ -188,7 +188,7 @@ test('vase estimates include the floor and match with or without a file', async 
   const floor = await runSlice(cylinder(), { ...profile, bottomLayers: 4 })
   const solidPrint = await runSlice(cylinder(), { ...profile, spiral: false })
   assert.ok(floor.seconds > open.seconds + 60 && floor.grams > open.grams * 1.2)
-  assert.ok(floor.seconds < solidPrint.seconds / 3 && floor.grams < solidPrint.grams / 2)
+  assert.ok(floor.seconds < solidPrint.seconds / 2 && floor.grams < solidPrint.grams / 2)
   const estimate = await runSlice(cylinder(), { ...profile, bottomLayers: 4 }, undefined, true)
   assert.deepEqual([estimate.seconds, estimate.grams, estimate.gcode], [floor.seconds, floor.grams, ''])
   // Bambu Lab printers preview the same paths and leave the file to Bambu Studio.

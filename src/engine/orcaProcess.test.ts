@@ -393,6 +393,8 @@ test('imported presets produce the kernel parameters three-slicer derives from t
         b = resolveWidth(theirs, key, nozzle)
       }
       if (key === 'ironing_type') [a, b] = [a === 'top', b === 'top']
+      // Zplane applies this itself while it reorders the fills, so the kernel is not asked.
+      if (key === 'reduce_infill_retraction') a = e.reduceInfillRetraction
       if (JSON.stringify(a) === JSON.stringify(b)) continue
       const why = reason(key, values, r)
       assert.ok(why, `${name}: ${key} is ${JSON.stringify(a)} in Zplane and ${JSON.stringify(b)} upstream`)

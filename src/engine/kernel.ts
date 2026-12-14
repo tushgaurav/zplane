@@ -4,12 +4,13 @@ import { printerOf } from '../printers'
 import { expandGcode, type GcodeContext } from './machine'
 import { validate } from './validate'
 import { finishVase } from './vase'
+import { chainFills, chainStats, savedSeconds } from './chain'
 import { createSlicer, type SliceLayer } from 'three-slicer'
 import type { Layer, Settings, SliceResult } from './types'
 
 // The WASM kernel takes binary STL with XY relative to the *center* of the bed.
 // Preserve all placements and part-to-part offsets, even on rectangular plates.
-function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
+export function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
   const count = points.length / 9
   if (!Number.isInteger(count) || !count) throw new Error('Add a mesh before slicing.')
   if (count > 2_000_000) throw new Error('Simplify the plate to fewer than 2 million triangles.')
@@ -42,6 +43,9 @@ function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
   if (minZ > 0.001) throw new Error('Place the model on the bed before slicing.')
   return { stl: data.buffer, maxZ }
 }
+
+// Whether the fills of each layer are put in a shorter order, see chain.ts. A vase has none.
+const chained = (s: Settings) => (s.expert?.orderInfill ?? true) && !s.spiral
 
 export function parameters(s: Settings, maxZ: number) {
   const material = filamentOf(s)
@@ -128,7 +132,8 @@ export function parameters(s: Settings, maxZ: number) {
     retract_speed: expert.retractSpeed,
     retraction_minimum_travel: expert.minTravel,
     reduce_crossing_wall: expert.avoidCrossing,
-    reduce_infill_retraction: expert.reduceInfillRetraction,
+    // With fills reordered, that pass decides this itself: the kernel's rule lets travel cross holes.
+    reduce_infill_retraction: expert.reduceInfillRetraction && !chained(s),
     z_hop: maxZ + s.layerHeight + expert.zHop <= bed_height ? expert.zHop : 0,
     filament_diameter: material.diameter,
     filament_max_volumetric_speed: [material.maxFlow],
@@ -323,8 +328,20 @@ export async function runSlice(
   const keepCode = exportCode || !!settings.spiral
   // The kernel uses XY travel feed even for vertical moves. Set a
   // separate ceiling on pure Z moves, 5 mm/s unless the printer sets its own limit.
-  const code = (layer: SliceLayer) => layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F' + zFeed)
+  const code = (text: string) => text.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F' + zFeed)
   const params = parameters(settings, maxZ)
+  // The kernel prints the lines of a fill in one direction with a travel back before each.
+  // Reorder them, unless this is switched off or it is a vase, which has no fills.
+  const chain = chained(settings) ? chainStats() : undefined
+  const chainOptions = {
+    center: [settings.bed[0] / 2, settings.bed[1] / 2] as [number, number],
+    minTravel: params.retraction_minimum_travel,
+    inside: settings.expert?.reduceInfillRetraction ?? expertDefaults(settings).reduceInfillRetraction,
+    travelSpeed: params.travel_speed,
+    accel: Math.min(params.machine_accel_travel, params.machine_max_accel_xy),
+    jerk: params.machine_jerk_xy ?? 9,
+    retract: (2 * params.retract_length) / params.retract_speed + (params.z_hop ? 0.2 : 0),
+  }
   let lastProgress = 0,
     totalSegments = 0,
     passes = settings.spiral ? 2 : 1,
@@ -340,8 +357,11 @@ export async function runSlice(
       onProgress,
       onLayer(layer) {
         // The final callback contains the footer only.
-        if (keepCode) chunks.push(code(layer))
-        if (layer.idx < 0 || !layer.paths.length) return
+        const moves = layer.idx >= 0 && layer.paths.length > 0
+        // This also puts the layer's path records in the new order, for the preview.
+        const text = chain && moves ? chainFills(layer, chainOptions, chain) : layer.gcode
+        if (keepCode) chunks.push(code(text))
+        if (!moves) return
         totalSegments += layer.paths.length / 8
         if (totalSegments > 5_000_000)
           throw new Error('Too many moves for this preview. Increase the layer height or reduce infill.')
@@ -355,7 +375,7 @@ export async function runSlice(
       throw new Error('No printable layers found. Check the mesh and layer height.')
     }
     let filament = stats.filament_mm,
-      time = stats.time_estimate
+      time = stats.time_estimate - (chain ? savedSeconds(chain, chain, stats, params.z_hop) : 0)
     if (settings.spiral) {
       // The kernel's spiral starts on the bare bed. Print the floor as the first
       // layers of a regular one-wall pass, which also brings the skirt and brim.
@@ -380,7 +400,7 @@ export async function runSlice(
             onProgress,
             onLayer(layer) {
               if (layer.idx < 0 || layer.idx >= count || !layer.paths.length) return
-              floor.push(code(layer))
+              floor.push(code(layer.gcode))
               if (!estimatesOnly) floorLayers.push(preview(layer, settings.bed))
             },
           },

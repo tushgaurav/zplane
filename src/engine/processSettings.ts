@@ -48,6 +48,7 @@ export interface ExpertSettings {
   minTravel: number
   avoidCrossing: boolean
   reduceInfillRetraction: boolean
+  orderInfill: boolean
   // Supports
   buildPlateOnly: boolean
   supportTopGap: number
@@ -116,7 +117,9 @@ export function expertDefaults(
     firstInfillSpeed: s.expert?.firstSpeed ?? Math.min(s.speed, 20),
     minTravel: f.minTravel ?? 2,
     avoidCrossing: false,
-    reduceInfillRetraction: false,
+    // On in most OrcaSlicer presets.
+    reduceInfillRetraction: true,
+    orderInfill: true,
     buildPlateOnly: false,
     supportTopGap: 0.2,
     interfaceLayers: 2,
@@ -241,6 +244,7 @@ export const expertNames = {
   oneWallFirstLayer: 'One wall on first layer',
   avoidCrossing: 'Avoid crossing walls',
   reduceInfillRetraction: 'Reduce infill retraction',
+  orderInfill: 'Shorten infill travel',
   buildPlateOnly: 'On build plate only',
 } as const
 
@@ -251,6 +255,7 @@ export const expertSwitches = [
   'oneWallFirstLayer',
   'avoidCrossing',
   'reduceInfillRetraction',
+  'orderInfill',
   'buildPlateOnly',
 ] as const
 export const integers = [

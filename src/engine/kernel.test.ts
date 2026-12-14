@@ -480,8 +480,9 @@ test('retraction travel, wall avoidance and infill retraction change travel move
   assert.ok(retracts(far) < retracts(base) && far.seconds < base.seconds)
   const avoid = await runSlice(part, { ...profile, expert: { avoidCrossing: true } })
   assert.notEqual(motion(avoid), motion(base))
-  const infill = await runSlice(part, { ...profile, expert: { reduceInfillRetraction: true } })
-  assert.ok(retracts(infill) < retracts(base))
+  // Travel between infill lines stays down by default. Off, every long move retracts.
+  const infill = await runSlice(part, { ...profile, expert: { reduceInfillRetraction: false } })
+  assert.ok(retracts(infill) > retracts(base) * 1.3, `${retracts(infill)} vs ${retracts(base)}`)
 })
 
 test('cooling layers and minimum layer time change fan commands and speed', async () => {
@@ -692,9 +693,9 @@ test('printer motion limits drive the time estimate and the Z feed', async () =>
     machine: machine({ accelPrint: 10000, accelTravel: 10000, accelXY: 10000, speedXY: 500, speedZ: 12 }),
   })
   const capped = await runSlice(part, { ...s, machine: machine({ speedXY: 60 }) })
-  assert.ok(slow.seconds > plain.seconds * 1.1, `${slow.seconds} vs ${plain.seconds}`)
+  assert.ok(slow.seconds > plain.seconds * 1.05, `${slow.seconds} vs ${plain.seconds}`)
   assert.ok(fast.seconds < plain.seconds, `${fast.seconds} vs ${plain.seconds}`)
-  assert.ok(capped.seconds > plain.seconds * 1.1, `${capped.seconds} vs ${plain.seconds}`)
+  assert.ok(capped.seconds > plain.seconds * 1.05, `${capped.seconds} vs ${plain.seconds}`)
   // Only the estimate and Z feed change. The toolpath is the same.
   assert.equal(fast.meters.toFixed(4), plain.meters.toFixed(4))
   assert.match(plain.gcode, /^G1 Z[\d.]+ F300$/m)
@@ -754,4 +755,50 @@ test('feature widths, gap fill and first layer infill speeds, interface spacing 
   const bridge = await runSlice(shelf, { ...wide, expert: { bridgeFlow: 0.8 } })
   const plain = await runSlice(shelf, wide)
   assert.ok(bridge.meters < plain.meters && motion(bridge) !== motion(plain))
+})
+
+test('infill lines are chained by nearest end, which cuts travel, retractions and time', async () => {
+  const part = slab(110, 110, 0, 60, 30, 6)
+  const plain = await runSlice(part, { ...wide, expert: { orderInfill: false } })
+  const chained = await runSlice(part, wide)
+  const retractions = (r: SliceResult) => (r.gcode.match(/^G1 E-/gm) ?? []).length
+  // Distance moved without extruding, from the preview's own records.
+  const travel = (r: SliceResult) =>
+    r.layers.reduce((sum, { segments: s }) => {
+      for (let i = 0; i < s.length; i += 5)
+        if (!s[i + 4]) sum += Math.hypot(s[i + 2] - s[i], s[i + 3] - s[i + 1])
+      return sum
+    }, 0)
+  assert.ok(retractions(chained) < retractions(plain) / 2, `${retractions(chained)} of ${retractions(plain)}`)
+  assert.ok(travel(chained) < travel(plain) / 3, `${travel(chained)} of ${travel(plain)}`)
+  assert.ok(chained.seconds < plain.seconds * 0.75 && chained.seconds > plain.seconds * 0.4)
+  // The same plastic goes down, and the preview has the same moves in a new order.
+  assert.equal(chained.meters, plain.meters)
+  assert.equal(chained.layers.length, plain.layers.length)
+  chained.layers.forEach((layer, i) => {
+    assert.equal(layer.segments.length, plain.layers[i].segments.length)
+    assert.equal(count(chained, 2, i), count(plain, 2, i))
+  })
+  // The time the file's own feed rates add up to, ignoring acceleration, stays below the estimate and near it.
+  let f = 0,
+    seconds = 0
+  const at = [NaN, NaN, 0]
+  for (const line of chained.gcode.split('\n')) {
+    if (!/^G[01] /.test(line)) continue
+    const word = (key: string) => Number(new RegExp(` ${key}(-?[\\d.]+)`).exec(line)?.[1] ?? NaN)
+    f = word('F') || f
+    const to = [word('X'), word('Y'), word('Z')].map((v, i) => (Number.isNaN(v) ? at[i] : v))
+    const d = Math.hypot(to[0] - at[0], to[1] - at[1], to[2] - at[2]) || Math.abs(word('E')) || 0
+    seconds += d / (f / 60)
+    at.splice(0, 3, ...to)
+  }
+  assert.ok(
+    seconds > chained.seconds * 0.6 && seconds < chained.seconds * 1.02,
+    `${seconds} of ${chained.seconds}`,
+  )
+  // A vase has no fills, so the switch changes nothing there.
+  const vase = cylinder()
+  const spiral = await runSlice(vase, { ...profile, spiral: true })
+  const off = await runSlice(vase, { ...profile, spiral: true, expert: { orderInfill: false } })
+  assert.equal(off.gcode, spiral.gcode)
 })
