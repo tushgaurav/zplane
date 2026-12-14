@@ -109,13 +109,21 @@ test('invalid jobs and off-bed ancillary paths cannot produce a download', async
 test('every offered infill pattern is supported and has a distinct trace', async () => {
   const part = box(90, 75)
   const traces = new Set<string>()
-  for (const pattern of ['grid', 'rectilinear', 'triangles', 'gyroid', 'honeycomb', 'cubic'] as const) {
+  for (const pattern of [
+    'grid',
+    'rectilinear',
+    'triangles',
+    'gyroid',
+    'honeycomb',
+    'cubic',
+    'crosshatch',
+  ] as const) {
     const result = await runSlice(part, { ...profile, pattern, infill: 30 })
     assert.deepEqual(result.warnings, [])
     assert.ok(roles(result).has(3))
     traces.add(result.layers[10].segments.toString())
   }
-  assert.equal(traces.size, 6)
+  assert.equal(traces.size, 7)
 })
 
 test('G-code respects build height and sanitizes user labels', async () => {
@@ -693,4 +701,57 @@ test('printer motion limits drive the time estimate and the Z feed', async () =>
   assert.match(fast.gcode, /^G1 Z[\d.]+ F720$/m)
   // Layer changes follow the limit. The fixed start block keeps its own lift.
   assert.equal(fast.gcode.match(/^G1 Z[\d.]+ F300$/gm)?.length, 1)
+})
+
+test('feature widths, gap fill and first layer infill speeds, interface spacing and bridge flow', async () => {
+  const part = new Float32Array([...block, ...slab(150, 110, 0, 0.9, 20, 8)])
+  const base = await runSlice(part, wide)
+  // Values equal to the defaults print exactly as before the settings existed.
+  const same = {
+    gapFillSpeed: 50,
+    firstInfillSpeed: 20,
+    topLineWidth: 0.42,
+    bridgeFlow: 1,
+    interfaceSpacing: 0.5,
+  }
+  assert.equal(motion(await runSlice(part, { ...wide, expert: same })), motion(base))
+  const outer = { ...wide, expert: { outerWallSpeed: 37 } }
+  assert.equal(
+    motion(await runSlice(part, { ...outer, expert: { ...outer.expert, gapFillSpeed: 37 } })),
+    motion(await runSlice(part, outer)),
+  )
+  const gap = await runSlice(part, { ...wide, expert: { gapFillSpeed: 91 } })
+  assert.ok(feeds(gap.gcode)['Gap infill'].has(5460) && !feeds(base.gcode)['Gap infill'].has(5460))
+  const firstFill = await runSlice(part, { ...wide, expert: { firstInfillSpeed: 35 } })
+  const layer0 = (r: SliceResult) => feeds(r.gcode.split('; LAYER 1 ')[0])['Internal solid infill']
+  assert.ok(layer0(firstFill).has(2100) && !layer0(base).has(2100))
+  assert.ok(!feeds(firstFill.gcode.split('; LAYER 1 ')[1])['Internal solid infill'].has(2100))
+  const has = (r: SliceResult, layer: number, width: number) =>
+    r.layers[layer].widths.some((w) => Math.abs(w - width) < 0.001)
+  const top = base.layers.length - 1
+  for (const [expert, layer] of [
+    [{ topLineWidth: 0.5 }, top],
+    [{ sparseLineWidth: 0.5 }, 20],
+    [{ solidLineWidth: 0.5 }, 1],
+  ] as const) {
+    const result = await runSlice(part, { ...wide, expert })
+    assert.ok(has(result, layer, 0.5) && !has(base, layer, 0.5), JSON.stringify(expert))
+    assert.notEqual(result.meters, base.meters, JSON.stringify(expert))
+  }
+  const shelf = new Float32Array([...slab(110, 110, 0, 30, 30, 6), ...slab(110, 110, 6, 70, 70, 1.2)])
+  const s = { ...wide, supports: true }
+  const supported = await runSlice(shelf, s)
+  const thick = await runSlice(shelf, { ...s, expert: { supportLineWidth: 0.5 } })
+  const supportWidths = (r: SliceResult) => {
+    const out = new Set<string>()
+    for (const { segments, widths } of r.layers)
+      for (let i = 0; i < widths.length; i++) if (segments[i * 5 + 4] === 5) out.add(widths[i].toFixed(3))
+    return out
+  }
+  assert.ok(supportWidths(thick).has('0.500') && !supportWidths(supported).has('0.500'))
+  const dense = await runSlice(shelf, { ...s, expert: { interfaceSpacing: 0.2 } })
+  assert.ok(dense.meters > supported.meters && motion(dense) !== motion(supported))
+  const bridge = await runSlice(shelf, { ...wide, expert: { bridgeFlow: 0.8 } })
+  const plain = await runSlice(shelf, wide)
+  assert.ok(bridge.meters < plain.meters && motion(bridge) !== motion(plain))
 })

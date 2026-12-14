@@ -319,3 +319,180 @@
   font-size: 12px;
   line-height: 1.4;
 }
+.orca-bar {
+  margin-top: 8px;
+}
+.orca-bar > button {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.2;
+  padding-inline: 8px;
+}
+.orca-bar svg {
+  flex: none;
+}
+.orca-bar button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--tint);
+}
+.orca-browser {
+  margin-top: 14px;
+}
+.orca-browser .row {
+  margin-top: 6px;
+  font-size: 13px;
+}
+.orca-browser .row .select {
+  width: 190px;
+}
+.orca-list {
+  max-height: min(40dvh, 320px);
+}
+.orca-list button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.orca-report {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.orca-report .row .select {
+  width: 220px;
+}
+.orca-source {
+  color: var(--muted);
+  margin: 2px 0 4px;
+  overflow-wrap: anywhere;
+}
+.orca-source strong {
+  color: var(--ink);
+  font-weight: 550;
+}
+.orca-report .caution {
+  margin: 2px 0 6px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+  color: var(--ink);
+  line-height: 1.4;
+}
+.orca-report details {
+  border-top: 1px solid var(--border);
+  padding: 8px 0 4px;
+}
+.orca-report summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 2px 0 4px;
+}
+.orca-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.orca-changes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+.orca-changes li:last-child {
+  border-bottom: 0;
+}
+.orca-changes li > span:first-child {
+  display: grid;
+  min-width: 0;
+  color: var(--text);
+}
+.orca-changes small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.orca-values {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.orca-values strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.orca-values svg {
+  width: 12px;
+  height: 12px;
+}
+.orca-changes .approximate .orca-values strong {
+  color: var(--accent);
+}
+.orca-note {
+  grid-column: 1 / -1;
+  margin-top: 3px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--tint);
+  color: var(--text) !important;
+  line-height: 1.35;
+}
+.orca-empty {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 4px 0;
+}
+.orca-group {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.orca-report code {
+  font-size: 11px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.orca-report .orca-inherited {
+  border: 0;
+  padding: 2px 0 0;
+}
+.orca-report .orca-inherited summary {
+  font-weight: 500;
+  color: var(--accent);
+  font-size: 12px;
+}
+@media (max-width: 420px) {
+  .orca-bar > button {
+    height: auto;
+    min-height: 43px;
+    white-space: normal;
+    padding: 5px 6px;
+  }
+  .orca-bar svg {
+    display: none;
+  }
+  .orca-changes li {
+    grid-template-columns: 1fr;
+  }
+  .orca-values {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+  .orca-browser .row .select,
+  .orca-report .row .select {
+    width: 160px;
+  }
+}

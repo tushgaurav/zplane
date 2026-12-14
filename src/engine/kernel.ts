@@ -1,4 +1,4 @@
-import { automatic, expertDefaults } from './processSettings'
+import { automatic, expertDefaults, nozzleBound } from './processSettings'
 import { filamentOf } from './materials'
 import { printerOf } from '../printers'
 import { expandGcode, type GcodeContext } from './machine'
@@ -43,7 +43,7 @@ function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
   return { stl: data.buffer, maxZ }
 }
 
-function parameters(s: Settings, maxZ: number) {
+export function parameters(s: Settings, maxZ: number) {
   const material = filamentOf(s)
   const expert = { ...expertDefaults(s), ...s.expert }
   const auto = automatic(s)
@@ -53,7 +53,9 @@ function parameters(s: Settings, maxZ: number) {
   // A user printer may carry its firmware limits. Unset values keep the defaults above.
   const motion = s.machine?.definition?.motion ?? {}
   // Feature widths left unset follow line_width inside the kernel.
-  const width = (key: 'firstLineWidth' | 'outerLineWidth' | 'innerLineWidth') => s.expert?.[key] ?? 0
+  const width = (key: (typeof nozzleBound)[number]) => s.expert?.[key] ?? 0
+  // Unset, these follow the outer wall and first layer speeds inside the kernel, so they are only sent when set.
+  const { gapFillSpeed, firstInfillSpeed } = s.expert ?? {}
   return {
     bed_width,
     bed_depth,
@@ -64,6 +66,10 @@ function parameters(s: Settings, maxZ: number) {
     initial_layer_line_width: width('firstLineWidth'),
     outer_wall_line_width: width('outerLineWidth'),
     inner_wall_line_width: width('innerLineWidth'),
+    top_surface_line_width: width('topLineWidth'),
+    sparse_infill_line_width: width('sparseLineWidth'),
+    internal_solid_infill_line_width: width('solidLineWidth'),
+    support_line_width: width('supportLineWidth'),
     seam_position: expert.seam.toLowerCase(),
     seam_slope_type: expert.scarfSeam ? 'external' : 'none',
     scarf_length: expert.scarfLength,
@@ -87,6 +93,8 @@ function parameters(s: Settings, maxZ: number) {
     sparse_infill_speed: expert.sparseSpeed,
     internal_solid_infill_speed: expert.solidSpeed,
     support_speed: expert.supportSpeed,
+    ...(gapFillSpeed !== undefined && { gap_infill_speed: [gapFillSpeed] }),
+    ...(firstInfillSpeed !== undefined && { initial_layer_infill_speed: firstInfillSpeed }),
     first_layer_speed: expert.firstSpeed,
     bridge_speed: expert.bridgeSpeed,
     travel_speed: s.travelSpeed ?? auto.travelSpeed,
@@ -113,6 +121,7 @@ function parameters(s: Settings, maxZ: number) {
     // The filament and process flow ratios multiply, as in OrcaSlicer.
     print_flow_ratio: expert.flowRatio,
     flow_ratio: material.flowRatio,
+    bridge_flow: expert.bridgeFlow,
     enable_pressure_advance: expert.pressureAdvance > 0,
     pressure_advance: expert.pressureAdvance || 0.02,
     retract_length: s.retraction ?? auto.retraction,
@@ -138,6 +147,7 @@ function parameters(s: Settings, maxZ: number) {
     support_interface_top_layers: expert.interfaceLayers,
     support_xy_distance: expert.supportXY,
     support_base_pattern_spacing: expert.supportSpacing,
+    support_interface_spacing: expert.interfaceSpacing,
     support_density: expert.treeDensity / 100,
     ironing_type: s.ironing ? 'top' : 'none',
     ironing_spacing: expert.ironingSpacing,

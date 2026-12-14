@@ -28,6 +28,10 @@ export interface ExpertSettings {
   wallGenerator: (typeof wallGenerators)[number]
   outerLineWidth: number
   innerLineWidth: number
+  topLineWidth: number
+  sparseLineWidth: number
+  solidLineWidth: number
+  supportLineWidth: number
   thinWalls: boolean
   oneWallFirstLayer: boolean
   // Infill
@@ -38,6 +42,8 @@ export interface ExpertSettings {
   sparseSpeed: number
   solidSpeed: number
   supportSpeed: number
+  gapFillSpeed: number
+  firstInfillSpeed: number
   // Travel
   minTravel: number
   avoidCrossing: boolean
@@ -48,6 +54,7 @@ export interface ExpertSettings {
   interfaceLayers: number
   supportXY: number
   supportSpacing: number
+  interfaceSpacing: number
   treeDensity: number
   // Adhesion
   skirtHeight: number
@@ -59,6 +66,7 @@ export interface ExpertSettings {
   minLayerTime: number
   // Extrusion
   flowRatio: number
+  bridgeFlow: number
   pressureAdvance: number
 }
 
@@ -91,6 +99,10 @@ export function expertDefaults(
     wallGenerator: 'Classic',
     outerLineWidth: width,
     innerLineWidth: width,
+    topLineWidth: width,
+    sparseLineWidth: width,
+    solidLineWidth: width,
+    supportLineWidth: width,
     thinWalls: false,
     oneWallFirstLayer: false,
     infillOverlap: 15,
@@ -99,6 +111,9 @@ export function expertDefaults(
     sparseSpeed: s.speed,
     solidSpeed: s.speed,
     supportSpeed: s.speed,
+    // Unset, these follow the outer wall and first layer speeds in the kernel.
+    gapFillSpeed: s.expert?.outerWallSpeed ?? s.speed,
+    firstInfillSpeed: s.expert?.firstSpeed ?? Math.min(s.speed, 20),
     minTravel: f.minTravel ?? 2,
     avoidCrossing: false,
     reduceInfillRetraction: false,
@@ -107,6 +122,7 @@ export function expertDefaults(
     interfaceLayers: 2,
     supportXY: 0.35,
     supportSpacing: 2.5,
+    interfaceSpacing: 0.5,
     treeDensity: 15,
     skirtHeight: 1,
     brimGap: 0,
@@ -115,6 +131,7 @@ export function expertDefaults(
     fullFanLayer: f.fullFanLayer ?? 3,
     minLayerTime: f.minLayerTime ?? 8,
     flowRatio: 1,
+    bridgeFlow: 1,
     pressureAdvance: f.pressureAdvance ?? 0,
   }
 }
@@ -177,17 +194,31 @@ export function expertLimits(nozzle: number) {
     ironingSpeed: speed('Ironing speed'),
     outerLineWidth: width('Outer wall line width'),
     innerLineWidth: width('Inner wall line width'),
+    topLineWidth: width('Top surface line width'),
+    sparseLineWidth: width('Sparse infill line width'),
+    solidLineWidth: width('Solid infill line width'),
+    supportLineWidth: width('Support line width'),
     infillOverlap: count('Infill/wall overlap', 0, 100, '%'),
     outerWallSpeed: speed('Outer wall speed'),
     innerWallSpeed: speed('Inner wall speed'),
     sparseSpeed: speed('Sparse infill speed'),
     solidSpeed: speed('Solid infill speed'),
     supportSpeed: speed('Support speed'),
+    gapFillSpeed: speed('Gap fill speed'),
+    firstInfillSpeed: {
+      label: 'First layer infill speed',
+      min: 1,
+      max: 250,
+      unit: 'mm/s',
+      step: 1,
+      decimals: 0,
+    },
     minTravel: { label: 'Minimum retraction travel', min: 0, max: 20, unit: 'mm', step: 0.5, decimals: 1 },
     supportTopGap: { label: 'Top Z distance', min: 0, max: 2, unit: 'mm', step: 0.05, decimals: 2 },
     interfaceLayers: count('Top interface layers', 0, 10),
     supportXY: { label: 'Support/object XY distance', min: 0, max: 5, unit: 'mm', step: 0.05, decimals: 2 },
-    supportSpacing: { label: 'Base pattern spacing', min: 0.5, max: 10, unit: 'mm', step: 0.1, decimals: 1 },
+    supportSpacing: { label: 'Base pattern spacing', min: 0.2, max: 10, unit: 'mm', step: 0.1, decimals: 1 },
+    interfaceSpacing: { label: 'Interface spacing', min: 0, max: 5, unit: 'mm', step: 0.05, decimals: 2 },
     treeDensity: count('Tree density', 5, 100, '%'),
     skirtHeight: count('Skirt height', 1, 20, 'layers'),
     brimGap: { label: 'Brim-object gap', min: 0, max: 5, unit: 'mm', step: 0.05, decimals: 2 },
@@ -196,9 +227,22 @@ export function expertLimits(nozzle: number) {
     fullFanLayer: count('Full fan speed at layer', 0, 50),
     minLayerTime: count('Minimum layer time', 0, 60, 's'),
     flowRatio: { label: 'Flow ratio', min: 0.8, max: 1.2, unit: '', step: 0.01, decimals: 3 },
+    bridgeFlow: { label: 'Bridge flow ratio', min: 0.5, max: 1.5, unit: '', step: 0.01, decimals: 2 },
     pressureAdvance: { label: 'Pressure advance', min: 0, max: 2, unit: '', step: 0.001, decimals: 3 },
   }
 }
+
+export const expertNames = {
+  seam: 'Seam position',
+  wallOrder: 'Wall order',
+  wallGenerator: 'Wall generator',
+  scarfSeam: 'Scarf seam',
+  thinWalls: 'Detect thin walls',
+  oneWallFirstLayer: 'One wall on first layer',
+  avoidCrossing: 'Avoid crossing walls',
+  reduceInfillRetraction: 'Reduce infill retraction',
+  buildPlateOnly: 'On build plate only',
+} as const
 
 const choices = { seam: seams, wallOrder: wallOrders, wallGenerator: wallGenerators } as const
 export const expertSwitches = [
@@ -209,7 +253,7 @@ export const expertSwitches = [
   'reduceInfillRetraction',
   'buildPlateOnly',
 ] as const
-const integers = [
+export const integers = [
   'skirtLoops',
   'skirtHeight',
   'interfaceLayers',
@@ -223,6 +267,10 @@ export const nozzleBound = [
   'firstLineWidth',
   'outerLineWidth',
   'innerLineWidth',
+  'topLineWidth',
+  'sparseLineWidth',
+  'solidLineWidth',
+  'supportLineWidth',
   'firstLayerHeight',
 ] as const
 
