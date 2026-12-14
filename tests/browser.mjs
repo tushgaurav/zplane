@@ -422,6 +422,73 @@ try {
   await page.locator('.imported-file').waitFor({ state: 'hidden' })
   assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
   console.log('G-code viewer OK')
+  // --- process settings ---
+  await project('Sample Library')
+  await btn('Helix Vase').click()
+  await btn('Expert Settings').click()
+  const expert = page.locator('dialog .expert-dialog')
+  const field = (name) => expert.locator(`.expert-row[data-field="${name}"]`)
+  for (const name of [
+    'Quality',
+    'Walls',
+    'Infill',
+    'Speed',
+    'Travel',
+    'Supports',
+    'Adhesion',
+    'Cooling',
+    'Extrusion',
+  ])
+    await expert.getByRole('region', { name }).waitFor()
+  assert.match(await field('Top Z distance').innerText(), /Turn on supports/)
+  assert.ok(await num('Top Z distance').isDisabled())
+  assert.match(await expert.locator('.spread').innerText(), /2 changes/)
+  await page.getByLabel('Search settings').fill('wall speed')
+  assert.deepEqual(
+    await expert.locator('.expert-row').evaluateAll((rows) => rows.map((r) => r.dataset.field)),
+    ['Outer wall speed', 'Inner wall speed'],
+  )
+  await set('Outer wall speed', '35')
+  assert.match(await field('Outer wall speed').getAttribute('class'), /edited/)
+  assert.match(await expert.locator('.spread').innerText(), /3 changes/)
+  await btn('Reset Outer Wall Speed').click()
+  assert.match(await expert.locator('.spread').innerText(), /2 changes/)
+  await page.getByLabel('Search settings').fill('zzz')
+  await expert.getByText('No settings match').waitFor()
+  await page.getByLabel('Search settings').fill('')
+  await expert.getByRole('switch', { name: 'Spiral vase', exact: true }).click()
+  assert.match(await field('Sparse infill speed').innerText(), /Not used in spiral vase mode/)
+  // A 0.3 mm first layer under 0.2 mm layers removes one layer from the 130 mm vase.
+  await set('First layer height', '0.3')
+  await btn('Apply Settings').click()
+  await page.locator('.vase-note').waitFor()
+  assert.equal(await page.locator('.process-actions .edited').count(), 1)
+  await page.getByRole('button', { name: /^Slice Plate/ }).click()
+  await page.locator('.preview-info').waitFor({ timeout: 60000 })
+  assert.match(await page.locator('.preview-info').innerText(), /Layers\s*649 × 0\.2 mm/)
+  await shot('vase')
+  await btn('Prepare').click()
+  await sw('Supports').click()
+  await page.getByLabel('Support style', { exact: true }).selectOption('Organic')
+  await btn('Expert Settings').click()
+  assert.match(await field('Tree density').innerText(), /Not used in spiral vase mode/)
+  await expert.getByRole('switch', { name: 'Spiral vase', exact: true }).click()
+  assert.match(await field('Tree density').innerText(), /Tree supports only/)
+  assert.match(await field('Base pattern spacing').innerText(), /Grid supports only/)
+  assert.ok(!(await num('Top Z distance').isDisabled()))
+  await btn('Close').click()
+  await sw('Supports').click()
+  // Restore the saved preset and the cube used before this block.
+  await btn('Saved Presets').click()
+  await btn('Apply Preset').click()
+  await page.locator('.vase-note').waitFor({ state: 'hidden' })
+  await project('Sample Library')
+  await btn('Calibration Cube').click()
+  assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
+  await btn('Saved Presets').click()
+  await btn('Already Applied').waitFor()
+  await btn('Close').click()
+  console.log('Process settings OK')
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()
   await btn('Sage').click()

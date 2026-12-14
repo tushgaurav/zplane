@@ -161,8 +161,8 @@ function ExpertDialog({ settings: s, update }: Props) {
   const defaults = expertDefaults({ ...s, expert: draft })
   const current = { ...defaults, ...draft }
   const label = (key: Field) => names[key] ?? limits[key as keyof typeof limits].label
-  const edited = (key: Field) =>
-    key === 'skirt' || key === 'spiral' ? toggles[key] : Object.hasOwn(draft, key)
+  // Switches outside the overrides are plain settings, so only overrides count as edited.
+  const edited = (key: Field) => Object.hasOwn(draft, key)
   const vase = toggles.spiral
   const noRetraction = s.retraction === 0 && 'Increase retraction in Advanced to use this.'
   // Settings that would not change the print in the current state say why instead of doing nothing.
@@ -224,14 +224,12 @@ function ExpertDialog({ settings: s, update }: Props) {
       return next
     })
   }
-  function reset(key: Field) {
-    if (key === 'skirt' || key === 'spiral') setToggles((t) => ({ ...t, [key]: false }))
-    else
-      setDraft((previous) => {
-        const next = { ...previous }
-        delete next[key]
-        return next
-      })
+  function reset(key: Key) {
+    setDraft((previous) => {
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
   }
   function control(key: Field) {
     const name = label(key)
@@ -312,7 +310,7 @@ function ExpertDialog({ settings: s, update }: Props) {
         </label>
       </div>
       {visible.map(([title, fields]) => {
-        const count = fields.filter((key) => Object.hasOwn(draft, key)).length
+        const count = fields.filter(edited).length
         return (
           <section key={title} aria-label={title}>
             <h4>
@@ -340,7 +338,7 @@ function ExpertDialog({ settings: s, update }: Props) {
                     label={'Reset ' + name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}
                     className={'reset-field' + (edited(key) ? '' : ' unchanged')}
                     disabled={!edited(key)}
-                    onClick={() => reset(key)}
+                    onClick={() => reset(key as Key)}
                   />
                 </div>
               )
