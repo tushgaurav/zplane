@@ -19,11 +19,17 @@ export interface Settings {
   supportAngle?: number
   fan?: number
   retraction?: number
-  supportStyle?: 'grid' | 'tree'
+  /** 'tree' is the kernel's light tree, kept for older projects. 'organic' is the full tree support. */
+  supportStyle?: 'grid' | 'tree' | 'organic'
   brimWidth?: number
   travelSpeed?: number
   skirt?: boolean
   ironing?: boolean
+  /** Spiral vase mode: one continuous outer wall. */
+  spiral?: boolean
+  /** First layer temperatures in °C. Filament settings, so process presets never carry them. */
+  firstNozzleTemp?: number
+  firstBedTemp?: number
   printer?: string
   expert?: Partial<ExpertSettings>
 }

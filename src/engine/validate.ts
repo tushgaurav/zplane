@@ -12,10 +12,10 @@ export function validate(s: Settings) {
   for (const key of ['brim', 'supports'] as const) {
     if (typeof s[key] !== 'boolean') throw new Error('Invalid print option: ' + key)
   }
-  for (const key of ['skirt', 'ironing'] as const) {
+  for (const key of ['skirt', 'ironing', 'spiral'] as const) {
     if (s[key] !== undefined && typeof s[key] !== 'boolean') throw new Error('Invalid print option: ' + key)
   }
-  if (s.supportStyle !== undefined && !['grid', 'tree'].includes(s.supportStyle))
+  if (s.supportStyle !== undefined && !['grid', 'tree', 'organic'].includes(s.supportStyle))
     throw new Error('Invalid support style.')
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
@@ -38,6 +38,10 @@ export function validate(s: Settings) {
   check('Travel speed (mm/s)', s.travelSpeed ?? 150, 1, 800)
   check('Nozzle temperature (°C)', s.nozzleTemp, 150, printer?.maxNozzle ?? 300)
   check('Bed temperature (°C)', s.bedTemp, 0, printer?.maxBed ?? 120)
+  if (s.firstNozzleTemp !== undefined)
+    check('First layer nozzle temperature (°C)', s.firstNozzleTemp, 150, printer?.maxNozzle ?? 300)
+  if (s.firstBedTemp !== undefined)
+    check('First layer bed temperature (°C)', s.firstBedTemp, 0, printer?.maxBed ?? 120)
   check('Fan (%)', s.fan ?? 100, 0, 100)
   check('Retraction (mm)', s.retraction ?? 0.8, 0, 15)
   check('Support angle (°)', s.supportAngle ?? 45, 0, 90)

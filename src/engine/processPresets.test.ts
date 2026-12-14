@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initial } from '../project'
 import { applyProcess, makePreset, matchesProcess, parseLibrary, parsePreset } from './processPresets'
-import { automatic } from './processSettings'
+import { automatic, expertLimits, nozzleBound, validateExpert } from './processSettings'
 
 test('JSON process presets are nozzle-specific and preserve machine and material data', () => {
   const input = initial().settings
@@ -54,6 +54,19 @@ test('presets reject unsupported fields and invalid settings before applying', (
       { expert: { firstSpeed: 0 } },
       { expert: { zHop: 50 } },
       { expert: { skirtLoops: 2.5 } },
+      { supportStyle: 'organic tree' },
+      { spiral: 'yes' },
+      { expert: { wallGenerator: 'arachne' } },
+      { expert: { thinWalls: 1 } },
+      { expert: { firstLayerHeight: 0.4 } },
+      { expert: { outerLineWidth: 0.3 } },
+      { expert: { raftLayers: 1.5 } },
+      { expert: { fanOffLayers: -1 } },
+      { expert: { pressureAdvance: 3 } },
+      { expert: { flowRatio: 0 } },
+      { expert: { treeDensity: 101 } },
+      { expert: { sparseSpeed: '80' } },
+      { expert: { arcFitting: true } },
       { expert: JSON.parse('{"__proto__":{"a":"b"}}') },
     ].map((fields) => ({ settings: { ...base.settings, ...fields } })),
   ]
@@ -96,4 +109,52 @@ test('unset optional settings match their automatic values and never read as zer
   // Toggling a switch on and off leaves false where the preset has nothing.
   assert.ok(matchesProcess({ ...applied, ironing: false, skirt: false, topLayers: 4 }, sparse))
   assert.ok(!matchesProcess({ ...applied, topLayers: 5 }, sparse))
+})
+
+test('older expert values keep working and new process options round-trip', () => {
+  const input = initial().settings
+  // Fractional values that earlier versions accepted stay valid.
+  const legacy = { ...input, expert: { firstSpeed: 12.5, infillAngle: 22.5, zHop: 0.45 } }
+  const legacyPreset = makePreset('Legacy', legacy)
+  assert.deepEqual(applyProcess(input, legacyPreset).expert, legacy.expert)
+  const draft = {
+    ...input,
+    spiral: true,
+    supports: true,
+    supportStyle: 'organic' as const,
+    expert: {
+      wallGenerator: 'Arachne' as const,
+      thinWalls: true,
+      firstLayerHeight: 0.28,
+      outerLineWidth: 0.45,
+      sparseSpeed: 120,
+      raftLayers: 2,
+      pressureAdvance: 0.04,
+    },
+  }
+  const preset = parsePreset(JSON.parse(JSON.stringify(makePreset('Vase', draft))))
+  const applied = applyProcess(input, preset)
+  assert.equal(applied.spiral, true)
+  assert.equal(applied.supportStyle, 'organic')
+  assert.deepEqual(applied.expert, draft.expert)
+  assert.ok(matchesProcess(applied, preset))
+  assert.ok(!matchesProcess({ ...applied, spiral: false }, preset))
+  assert.ok(!matchesProcess({ ...applied, expert: { ...draft.expert, thinWalls: false } }, preset))
+  // Presets without the new keys switch vase mode off and match an explicit false.
+  const plain = makePreset('Plain', input)
+  assert.equal(applyProcess(applied, plain).spiral, undefined)
+  assert.ok(matchesProcess({ ...input, spiral: false }, plain))
+  // An override equal to its default prints the same, so it still matches.
+  assert.ok(matchesProcess({ ...input, expert: { innerWallSpeed: input.speed, raftLayers: 0 } }, plain))
+  // Filament temperatures never travel with a process preset.
+  assert.throws(() => parsePreset({ ...plain, settings: { ...plain.settings, firstNozzleTemp: 215 } }))
+  assert.ok(!('firstNozzleTemp' in makePreset('Hot', { ...input, firstNozzleTemp: 215 }).settings))
+})
+
+test('expert limits follow the nozzle and reject unknown keys', () => {
+  assert.doesNotThrow(() => validateExpert({ outerLineWidth: 0.62, firstLayerHeight: 0.45 }, 0.6))
+  assert.throws(() => validateExpert({ outerLineWidth: 0.62 }, 0.4), /Outer wall line width/)
+  assert.throws(() => validateExpert({ firstLayerHeight: 0.45 }, 0.4), /First layer height/)
+  assert.throws(() => validateExpert({ spiral: true }, 0.4), /Unknown/)
+  for (const key of nozzleBound) assert.ok(key in expertLimits(0.4))
 })
