@@ -4,6 +4,8 @@ import {
   BookmarkPlus,
   ChevronRight,
   Download,
+  FileInput,
+  Library,
   Pencil,
   RotateCcw,
   Search,
@@ -26,12 +28,16 @@ import {
 import {
   expertDefaults,
   expertLimits,
+  expertNames,
   seams,
   wallGenerators,
   wallOrders,
   type ExpertSettings,
 } from './engine/processSettings'
 import type { Settings } from './engine'
+import { mapOrcaProcess, readOrcaFile, type OrcaImport, type OrcaSource } from './engine/orcaProcess'
+import { orcaLibrary, type OrcaLibrary } from './engine/orcaLibrary'
+import { OrcaBrowser, OrcaReport } from './OrcaImport'
 import './process.css'
 
 type Props = { settings: Settings; update: (s: Settings) => void }
@@ -99,7 +105,7 @@ const sections: [string, Field[]][] = [
       'oneWallFirstLayer',
     ],
   ],
-  ['Infill', ['infillAngle', 'infillOverlap']],
+  ['Infill', ['infillAngle', 'infillOverlap', 'topLineWidth', 'sparseLineWidth', 'solidLineWidth']],
   [
     'Speed',
     [
@@ -109,31 +115,30 @@ const sections: [string, Field[]][] = [
       'solidSpeed',
       'supportSpeed',
       'firstSpeed',
+      'firstInfillSpeed',
       'bridgeSpeed',
+      'gapFillSpeed',
     ],
   ],
   ['Travel', ['retractSpeed', 'zHop', 'minTravel', 'avoidCrossing', 'reduceInfillRetraction']],
   [
     'Supports',
-    ['buildPlateOnly', 'supportTopGap', 'interfaceLayers', 'supportXY', 'supportSpacing', 'treeDensity'],
+    [
+      'buildPlateOnly',
+      'supportTopGap',
+      'interfaceLayers',
+      'interfaceSpacing',
+      'supportXY',
+      'supportSpacing',
+      'treeDensity',
+      'supportLineWidth',
+    ],
   ],
   ['Adhesion', ['skirt', 'skirtLoops', 'skirtDistance', 'skirtHeight', 'brimGap', 'raftLayers']],
   ['Cooling', ['fanOffLayers', 'fullFanLayer', 'minLayerTime']],
-  ['Extrusion', ['flowRatio', 'pressureAdvance']],
+  ['Extrusion', ['flowRatio', 'bridgeFlow', 'pressureAdvance']],
 ]
-const names: Partial<Record<Field, string>> = {
-  spiral: 'Spiral vase',
-  skirt: 'Skirt',
-  seam: 'Seam position',
-  wallOrder: 'Wall order',
-  wallGenerator: 'Wall generator',
-  scarfSeam: 'Scarf seam',
-  thinWalls: 'Detect thin walls',
-  oneWallFirstLayer: 'One wall on first layer',
-  avoidCrossing: 'Avoid crossing walls',
-  reduceInfillRetraction: 'Reduce infill retraction',
-  buildPlateOnly: 'On build plate only',
-}
+const names: Partial<Record<Field, string>> = { spiral: 'Spiral vase', skirt: 'Skirt', ...expertNames }
 const options: Partial<Record<Key, readonly string[]>> = {
   seam: seams,
   wallOrder: wallOrders,
@@ -151,6 +156,7 @@ const notes: Partial<Record<Field, string>> = {
   spiral: 'One outer wall that rises continuously. No infill, top layers, floor, brim, skirt or supports.',
   pressureAdvance: '0 keeps the printer’s own value.',
   minTravel: 'Shorter travel moves skip the retraction.',
+  interfaceSpacing: '0 prints a solid interface.',
 }
 
 function ExpertDialog({ settings: s, update }: Props) {
@@ -187,9 +193,17 @@ function ExpertDialog({ settings: s, update }: Props) {
         'buildPlateOnly',
         'supportTopGap',
         'interfaceLayers',
+        'interfaceSpacing',
         'supportXY',
         'supportSpacing',
         'treeDensity',
+        'supportLineWidth',
+        'topLineWidth',
+        'sparseLineWidth',
+        'solidLineWidth',
+        'firstInfillSpeed',
+        'gapFillSpeed',
+        'bridgeFlow',
         'skirt',
         'skirtLoops',
         'skirtDistance',
@@ -199,13 +213,23 @@ function ExpertDialog({ settings: s, update }: Props) {
     )
       return 'Not used in spiral vase mode.'
     if (
-      ['supportSpeed', 'buildPlateOnly', 'supportTopGap', 'interfaceLayers', 'supportXY'].includes(key) ||
+      [
+        'supportSpeed',
+        'buildPlateOnly',
+        'supportTopGap',
+        'interfaceLayers',
+        'interfaceSpacing',
+        'supportXY',
+        'supportLineWidth',
+      ].includes(key) ||
       key === 'supportSpacing' ||
       key === 'treeDensity'
     ) {
       if (!s.supports) return 'Turn on supports to use this.'
       if (key === 'supportSpacing' && (s.supportStyle ?? 'grid') !== 'grid') return 'Grid supports only.'
       if (key === 'treeDensity' && s.supportStyle !== 'tree') return 'Tree supports only.'
+      if (key === 'interfaceSpacing' && !current.interfaceLayers)
+        return 'Add top interface layers to use this.'
     }
     if (key.startsWith('ironing') && !s.ironing) return 'Turn on ironing in Advanced to use this.'
     if (key === 'scarfLength' && !current.scarfSeam) return 'Turn on scarf seam to use this.'
@@ -380,10 +404,17 @@ function PresetLibrary({ settings: s, update }: Props) {
   const [library, setLibrary] = useState<ProcessPreset[]>([])
   const [active, setActive] = useState('')
   const [error, setError] = useState('')
-  const [mode, setMode] = useState<'new' | 'rename' | 'delete' | 'replace' | 'import'>()
+  const [mode, setMode] = useState<'new' | 'rename' | 'delete' | 'replace' | 'import' | 'orca' | 'browse'>()
   const [name, setName] = useState('')
   const [incoming, setIncoming] = useState<ProcessPreset>()
+  const [orca, setOrca] = useState<{
+    sources: OrcaSource[]
+    index: number
+    report: OrcaImport
+    parents?: OrcaLibrary
+  }>()
   const file = useRef<HTMLInputElement>(null)
+  const orcaFile = useRef<HTMLInputElement>(null)
   const loaded = useRef<string | null>(null)
   const selected = library.find((p) => p.name === active)
   const compatible = selected?.nozzle === s.nozzle
@@ -393,7 +424,14 @@ function PresetLibrary({ settings: s, update }: Props) {
     setName('')
     setError('')
     setIncoming(undefined)
+    setOrca(undefined)
   }
+  const failed = (e: unknown) =>
+    setError(
+      e instanceof SyntaxError
+        ? 'This file contains invalid JSON.'
+        : String(e instanceof Error ? e.message : e),
+    )
   useEffect(() => {
     try {
       const raw = localStorage.getItem(storageKey)
@@ -418,11 +456,43 @@ function PresetLibrary({ settings: s, update }: Props) {
       setName(preset.name)
       setMode('import')
     } catch (e) {
-      setError(
-        e instanceof SyntaxError
-          ? 'This file contains invalid JSON.'
-          : String(e instanceof Error ? e.message : e),
+      failed(e)
+    }
+  }
+
+  // OrcaSlicer presets are reviewed before they are saved, and saved before they can be applied.
+  function review(sources: OrcaSource[], index: number, parents?: OrcaLibrary) {
+    const report = mapOrcaProcess(sources[index], s, parents, sources)
+    setOrca({ sources, index, report, parents })
+    setIncoming(report.preset)
+    setName(report.name)
+    setError('')
+    setMode('orca')
+  }
+
+  async function importOrca(input: File) {
+    reset()
+    try {
+      const sources = readOrcaFile(
+        input.name,
+        new Uint8Array(await input.slice(0, 4 * 1024 * 1024 + 1).arrayBuffer()),
       )
+      // Without the library a parent stays unresolved, and the review says so.
+      const parents = sources.some((p) => p.inherits) ? await orcaLibrary().catch(() => undefined) : undefined
+      review(sources, 0, parents)
+    } catch (e) {
+      failed(e)
+    }
+  }
+
+  async function chooseOrca(preset: string) {
+    try {
+      const parents = await orcaLibrary()
+      const values = parents.settingsFor(preset)
+      if (!values) throw new Error('This preset is not in the library.')
+      review([{ name: preset, values, nozzles: parents.nozzlesFor(preset) }], 0, parents)
+    } catch (e) {
+      failed(e)
     }
   }
 
@@ -430,7 +500,7 @@ function PresetLibrary({ settings: s, update }: Props) {
     try {
       const next = [...library]
       let focus = active
-      if (mode === 'new' || mode === 'import') {
+      if (mode === 'new' || mode === 'import' || mode === 'orca') {
         const item = incoming ? { ...incoming, name: presetName(name) } : makePreset(name, s)
         next.unshift(item)
         focus = item.name
@@ -467,7 +537,10 @@ function PresetLibrary({ settings: s, update }: Props) {
     }
   }
 
-  const summary = incoming?.settings ?? (mode === 'new' || mode === 'replace' ? s : selected?.settings)
+  const summary =
+    mode === 'orca' || mode === 'browse'
+      ? undefined
+      : (incoming?.settings ?? (mode === 'new' || mode === 'replace' ? s : selected?.settings))
   return (
     <div className="process-library">
       <div className="process-bar">
@@ -498,6 +571,42 @@ function PresetLibrary({ settings: s, update }: Props) {
           }}
         />
       </div>
+      <div className="process-bar orca-bar">
+        <button
+          className="secondary"
+          onClick={() => {
+            reset()
+            orcaFile.current?.click()
+          }}
+        >
+          <FileInput />
+          Import OrcaSlicer Process
+        </button>
+        <button
+          className="secondary"
+          aria-pressed={mode === 'browse'}
+          onClick={() => {
+            reset()
+            setMode('browse')
+          }}
+        >
+          <Library />
+          Browse Process Library
+        </button>
+        <input
+          hidden
+          type="file"
+          ref={orcaFile}
+          accept=".json,.zip,.orca_printer,application/json,application/zip"
+          aria-label="Import OrcaSlicer Process"
+          onChange={(e) => {
+            const input = e.target.files?.[0]
+            e.target.value = ''
+            if (input) void importOrca(input)
+          }}
+        />
+      </div>
+      {mode === 'browse' && <OrcaBrowser settings={s} choose={(p) => void chooseOrca(p)} />}
       {!mode && library.length > 0 && (
         <>
           <div className="process-list">
@@ -550,7 +659,7 @@ function PresetLibrary({ settings: s, update }: Props) {
           )}
         </>
       )}
-      {mode && (
+      {mode && mode !== 'browse' && (
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -580,6 +689,14 @@ function PresetLibrary({ settings: s, update }: Props) {
           )}
         </form>
       )}
+      {mode === 'orca' && orca && (
+        <OrcaReport
+          report={orca.report}
+          sources={orca.sources}
+          index={orca.index}
+          pick={(i) => review(orca.sources, i, orca.parents)}
+        />
+      )}
       {summary && mode !== 'delete' && (
         <div className="process-snapshot">
           <strong>{incoming?.nozzle ?? (mode === 'new' ? s.nozzle : selected?.nozzle)} mm nozzle</strong>
@@ -596,7 +713,7 @@ function PresetLibrary({ settings: s, update }: Props) {
           </span>
         </div>
       )}
-      {mode !== 'delete' && (
+      {mode !== 'delete' && mode !== 'browse' && (
         <p>
           Your printer, filament and temperatures stay unchanged. Check speeds and retraction when switching
           machines.
@@ -609,26 +726,35 @@ function PresetLibrary({ settings: s, update }: Props) {
       )}
       {mode ? (
         <div className="process-footer">
-          {library.length > 0 && (
-            <button className="secondary" onClick={reset}>
-              Cancel
+          {(library.length > 0 || mode === 'orca' || mode === 'browse') && (
+            <button
+              className="secondary"
+              onClick={() => {
+                reset()
+                if (!library.length) setMode('new')
+              }}
+            >
+              {mode === 'browse' ? 'Close Library' : 'Cancel'}
             </button>
           )}
-          <button
-            className={'primary' + (mode === 'delete' ? ' destructive' : '')}
-            disabled={mode !== 'delete' && mode !== 'replace' && !name.trim()}
-            onClick={confirm}
-          >
-            {
+          {mode !== 'browse' && (
+            <button
+              className={'primary' + (mode === 'delete' ? ' destructive' : '')}
+              disabled={mode !== 'delete' && mode !== 'replace' && !name.trim()}
+              onClick={confirm}
+            >
               {
-                new: 'Save Preset',
-                rename: 'Save Name',
-                delete: 'Delete Preset',
-                replace: 'Replace Preset',
-                import: 'Import Preset',
-              }[mode]
-            }
-          </button>
+                {
+                  new: 'Save Preset',
+                  rename: 'Save Name',
+                  delete: 'Delete Preset',
+                  replace: 'Replace Preset',
+                  import: 'Import Preset',
+                  orca: 'Import Preset',
+                }[mode]
+              }
+            </button>
+          )}
         </div>
       ) : (
         selected && (

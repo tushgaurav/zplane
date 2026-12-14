@@ -308,7 +308,8 @@ function setNumber(d: Draft, field: Field, key: string, value: number, note?: st
       const unit = expertKey
         ? expertLimits(d.nozzle)[expertKey as 'lineWidth'].unit
         : baseLabels[field as keyof Base][1]
-      const show = (n: number) => `${+n.toFixed(4)}${unit ? (unit === '%' ? '%' : ' ' + unit) : ''}`
+      const show = (n: number) =>
+        `${+n.toFixed(4)}${unit ? (unit === '%' || unit === '°' ? unit : ' ' + unit) : ''}`
       d.clamped.push({ key, label: label(field), value: show(value), to: show(next) })
     }
   }
@@ -664,7 +665,7 @@ function show(field: Field, s: Settings, value: unknown) {
   const unit = field.startsWith('expert.')
     ? expertLimits(s.nozzle)[field.slice(7) as 'lineWidth'].unit
     : baseLabels[field as keyof Base][1]
-  return `${+value.toFixed(4)}${!unit ? '' : unit === '%' ? '%' : ' ' + unit}`
+  return `${+value.toFixed(4)}${!unit ? '' : unit === '%' || unit === '°' ? unit : ' ' + unit}`
 }
 function current(field: Field, s: Settings) {
   if (field.startsWith('expert.')) {
@@ -781,6 +782,10 @@ export function mapOrcaProcess(
       ...(implied.has(key) && { implied: true }),
     })
   }
+  // Most important first: the order of the rules, then the support and brim settings.
+  const order = (c: Change) => (Object.keys(rules).indexOf(c.key) + 1 || 99) - (c.note ? 100 : 0)
+  changed.sort((a, b) => order(a) - order(b))
+  unchanged.sort((a, b) => order(a) - order(b))
   const own = new Set(file.values.keys())
   const used = new Set([...d.fields.values()].map((f) => f.key))
   const skip = (k: string) => envelope.has(k) || Object.hasOwn(rules, k)
