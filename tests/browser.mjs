@@ -746,7 +746,7 @@ try {
     assert.match(await readout.innerText(), /Move 2 /)
     assert.equal(Number(await layerSlider.inputValue()), jumped)
     // The exported file carries PNG thumbnails of the stated sizes.
-    assert.match(await page.locator('.thumbnail-setting .select span').innerText(), /32 × 32 and 400 × 300/)
+    assert.match(await page.locator('.thumbnail-setting .select span').innerText(), /32×32 \+ 400×300/)
     await page.getByRole('button', { name: /^Export G-Code/ }).click()
     const file = (
       await dl(() => page.getByText('Download G-Code', { exact: false }).click())

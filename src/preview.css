@@ -40,6 +40,9 @@
   margin: 0;
   font-size: 12px;
 }
+.breakdown {
+  margin-top: 14px;
+}
 .breakdown table {
   width: 100%;
   border-collapse: collapse;

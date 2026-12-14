@@ -21,7 +21,7 @@ export function thumbnailSizes(value: string): Size[] {
 }
 
 export const sizeLabel = (value: string) =>
-  value ? value.replaceAll('x', ' × ').replaceAll(',', ' and ') : 'Off'
+  value ? value.replaceAll('x', '×').replaceAll(',', ' + ') : 'Off'
 
 function base64(bytes: Uint8Array) {
   let binary = ''
