@@ -110,6 +110,7 @@ import { ThemePicker, useTheme } from './ThemePicker'
 import { Transform, Compare, tools } from './Tools'
 import { LayerChart, MoveScrubber, PreviewInsights, usePreviewInsights } from './PreviewTools'
 import { expertDefaults } from './engine/processSettings'
+import { thumbnailSetting } from './io/thumbnailExport'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -1251,6 +1252,8 @@ function App() {
                 paths={paths}
                 setPaths={setPaths}
                 imported={!!external}
+                thumbnails={external || !show.gcode ? undefined : thumbnailSetting({ project: p })}
+                setThumbnails={(thumbnails) => change({ thumbnails })}
                 gramsPerMm={show.grams > 0 && show.meters > 0 ? show.grams / (show.meters * 1000) : 0}
               />
             )}

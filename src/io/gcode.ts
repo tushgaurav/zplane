@@ -1,5 +1,6 @@
 import type { Layer, SliceResult, Settings } from '../engine'
 import { defaultLimits, Planner } from '../engine/motion'
+import { largestThumbnail } from './thumbnails'
 
 export type GcodeView = SliceResult & {
   filename: string
@@ -10,6 +11,8 @@ export type GcodeView = SliceResult & {
   outside: boolean
   /** Height between the lowest and highest extrusion in mm. */
   rise: number
+  /** The file's own preview picture as a data URL, when it embeds one. */
+  thumbnail?: string
 }
 
 const slicers =
@@ -47,7 +50,9 @@ export function parseGcode(text: string, filename: string, bed: Settings['bed'])
   const view = parse(text, filename, bed, marked)
   // A stray comment can look like a layer marker. If the whole print landed on
   // one layer, read it again by height.
-  return marked && view.layers.length === 1 && view.rise > 2 ? parse(text, filename, bed, false) : view
+  const read = marked && view.layers.length === 1 && view.rise > 2 ? parse(text, filename, bed, false) : view
+  const thumbnail = text.includes('; thumbnail begin') ? largestThumbnail(text) : undefined
+  return thumbnail ? { ...read, thumbnail } : read
 }
 
 function parse(text: string, filename: string, bed: Settings['bed'], marked: boolean): GcodeView {

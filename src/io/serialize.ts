@@ -6,10 +6,11 @@ import { printerOf } from '../printers'
 import { materials, type Part, type Project, type XYZ } from '../project'
 import { prepareMesh } from './mesh'
 import type { ProjectData } from './project'
+import { thumbnailSizes } from './thumbnails'
 
 type StoredPart = Omit<Part, 'geometry'> & { mesh?: string }
 type StoredPlate = { id: string; name?: string; parts: StoredPart[] }
-type Shared = Pick<Project, 'name' | 'settings' | 'color' | 'price'>
+type Shared = Pick<Project, 'name' | 'settings' | 'color' | 'price' | 'thumbnails'>
 // Version 1 holds one plate in `parts`. Version 2 holds two or more in `plates`,
 // so a build that only knows version 1 refuses the file instead of dropping plates.
 type StoredProject = Shared &
@@ -32,8 +33,8 @@ export function pack(project: Project): ProjectData {
       }
       return { ...part, mesh }
     })
-  const { name, settings, color, price } = project
-  const shared = { name, settings, color, price }
+  const { name, settings, color, price, thumbnails } = project
+  const shared = { name, settings, color, price, ...(thumbnails !== undefined && { thumbnails }) }
   const state: StoredProject = project.plates
     ? {
         ...shared,
@@ -43,6 +44,15 @@ export function pack(project: Project): ProjectData {
       }
     : { ...shared, version: 1, parts: store(project.parts) }
   return { state, geometries }
+}
+
+function validThumbnails(value: string) {
+  try {
+    thumbnailSizes(value)
+    return true
+  } catch {
+    return false
+  }
 }
 
 function validName(text: string) {
@@ -64,7 +74,8 @@ function checkState(s: StoredProject): StoredPlate[] {
     typeof s.color !== 'string' ||
     !/^#[0-9a-f]{6}$/i.test(s.color) ||
     !finite(s.price) ||
-    s.price < 0
+    s.price < 0 ||
+    (s.thumbnails !== undefined && (typeof s.thumbnails !== 'string' || !validThumbnails(s.thumbnails)))
   ) {
     throw new Error('Invalid project details.')
   }
@@ -141,12 +152,13 @@ export function unpack(data: ProjectData): Project {
     })
   const plates = stored.map((q) => ({ id: q.id, name: q.name, parts: load(q.parts) }))
   const active = state.version === 2 ? state.active : 0
-  const { name, settings, color, price } = state
+  const { name, settings, color, price, thumbnails } = state
   return {
     name,
     settings,
     color,
     price,
+    ...(thumbnails !== undefined && { thumbnails }),
     parts: plates[active].parts,
     plates: state.version === 2 ? plates : undefined,
     active: state.version === 2 ? active : undefined,

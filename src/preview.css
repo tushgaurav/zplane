@@ -2,7 +2,13 @@
 .preview-insights {
   padding-top: 0;
 }
-.color-legend .row .select {
+.thumbnail-setting {
+  margin-top: 18px;
+}
+.thumbnail-setting p {
+  font-size: 12px;
+}
+:is(.color-legend, .thumbnail-setting) .row .select {
   width: 150px;
 }
 .ramp {
@@ -219,4 +225,11 @@
     width: 72%;
     bottom: 104px;
   }
+}
+.file-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: 150px;
+  margin: 0 auto 12px;
+  object-fit: contain;
 }

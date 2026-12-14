@@ -29,6 +29,8 @@ export type Project = {
    * entry's own `parts` may be stale: `parts` above is the live list. See plates.ts. */
   plates?: Plate[]
   active?: number
+  /** G-code thumbnail sizes such as '32x32,400x300', '' for none. Absent uses the printer's default. */
+  thumbnails?: string
 }
 export const materials = [
   { name: 'PLA', nozzleTemp: 205, bedTemp: 60, fan: 100, price: 20 },

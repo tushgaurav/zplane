@@ -21,6 +21,9 @@ export function GcodePanel({
     <div className="preview-info">
       <h3>G-Code Viewer</h3>
       <p className="file-caption">{view.filename}</p>
+      {view.thumbnail && (
+        <img className="file-thumbnail" src={view.thumbnail} alt="Picture embedded in the file" />
+      )}
       <div className="summary">
         <div>
           <Clock3 />

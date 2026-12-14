@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Palette, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { ChevronDown, Image, Palette, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { IconButton, Row, Switch } from './controls'
 import { duration, fmt } from './project'
 import { pathColors } from './geometry/toolpaths'
@@ -14,6 +14,7 @@ import {
   type ColorMode,
 } from './geometry/insights'
 import type { SliceResult } from './engine'
+import { sizeLabel, thumbnailChoices } from './io/thumbnails'
 import './preview.css'
 
 export type Insights = ReturnType<typeof usePreviewInsights>
@@ -80,11 +81,46 @@ export function usePreviewInsights(show: SliceResult | undefined, layer: number,
 const unitOf = (mode: ColorMode) => colorModes.find((m) => m.id === mode)!
 
 /** The sidebar section under the slice summary: color mode, legend and time by feature. */
-export function PreviewInsights(props: Parameters<typeof FeatureBreakdown>[0] & { insights: Insights }) {
+export function PreviewInsights({
+  thumbnails,
+  setThumbnails,
+  ...props
+}: Parameters<typeof FeatureBreakdown>[0] & {
+  insights: Insights
+  /** G-code thumbnail sizes, absent for results without a G-code download. */
+  thumbnails?: string
+  setThumbnails: (value: string) => void
+}) {
   return (
     <div className="preview-info preview-insights">
       <ColorLegend insights={props.insights} result={props.result} />
       <FeatureBreakdown {...props} />
+      {thumbnails !== undefined && (
+        <div className="thumbnail-setting">
+          <h3>G-code file</h3>
+          <Row label="Thumbnails" icon={Image}>
+            <div className="select">
+              <span>{sizeLabel(thumbnails)}</span>
+              <ChevronDown />
+              <select
+                aria-label="Thumbnails"
+                value={thumbnails}
+                onChange={(e) => setThumbnails(e.target.value)}
+              >
+                {[...new Set([thumbnails, ...thumbnailChoices])].map((value) => (
+                  <option key={value} value={value}>
+                    {sizeLabel(value)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </Row>
+          <p>
+            A picture of this plate in the file header for printer screens, Mainsail, Fluidd and OctoPrint.
+            The small one is for file lists. Each adds a few kilobytes.
+          </p>
+        </div>
+      )}
     </div>
   )
 }
