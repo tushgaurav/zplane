@@ -11,7 +11,7 @@ import './meshTools.css'
 
 type Props = { project: Project; part: Part; apply: (parts: Part[]) => void; close: () => void }
 
-function useEditor() {
+export function useEditor() {
   const worker = useRef<Worker | null>(null)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
@@ -43,7 +43,10 @@ function useEditor() {
         }
       }
       w.onerror = () => fail(null)
-      w.postMessage(job, [job.points.buffer])
+      w.postMessage(
+        job,
+        Object.values(job).flatMap((v) => (v instanceof Float32Array ? [v.buffer] : [])),
+      )
     } catch (e) {
       fail(e)
     }
@@ -52,7 +55,7 @@ function useEditor() {
   return { run, error, working }
 }
 
-function canReplace({ project, part }: Props, replacements: Part[]) {
+export function canReplace({ project, part }: Props, replacements: Part[]) {
   const all = project.parts.filter((p) => p !== part).concat(replacements)
   if (all.length > 1024)
     throw new Error('A project can hold 1,024 objects. Keep one piece or remove another object.')
@@ -63,7 +66,7 @@ function canReplace({ project, part }: Props, replacements: Part[]) {
     throw new Error('The new plate exceeds 2 million triangles. Try a smaller model.')
 }
 
-function Issue({ text }: { text: string }) {
+export function Issue({ text }: { text: string }) {
   return text ? (
     <p className="edit-issue" role="alert">
       <CircleAlert />

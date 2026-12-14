@@ -26,6 +26,8 @@ for (const name of [
   for (const file of readdirSync(root).filter((f) => /^(license(\.txt)?|third-party-notices\.md)$/i.test(f)))
     notices.push(readFileSync(root + file, 'utf8'))
 }
+// 3D Text bundles Helvetiker Bold from the three.js examples, under the MgOpen license.
+notices.push('Helvetiker Bold typeface (MgOpen license)', readFileSync('src/geometry/fonts/LICENSE', 'utf8'))
 writeFileSync('dist/notices.txt', notices.join('\n\n'))
 
 const files = readdirSync('dist', { recursive: true, withFileTypes: true })
