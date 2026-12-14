@@ -125,3 +125,28 @@ test('the G-code viewer still reads a file with thumbnails and shows the largest
   assert.deepEqual(pngSize(decoded), [64, 48])
   assert.equal(plain.thumbnail, undefined)
 })
+
+test('the thumbnail setting travels with a project file and old files keep the default', async () => {
+  const { demo } = await import('../project')
+  const { loadProject, saveProject } = await import('./project')
+  const { pack, unpack } = await import('./serialize')
+  const { thumbnailSetting } = await import('./thumbnailExport')
+  const old = demo()
+  const reopened = unpack(await loadProject(saveProject(pack(old))))
+  assert.equal(reopened.thumbnails, undefined)
+  assert.equal(
+    thumbnailSetting({ project: { ...old, settings: { ...old.settings, printer: 'Creality K1' } } }),
+    '32x32,400x300',
+  )
+  assert.equal(
+    thumbnailSetting({ project: { ...old, settings: { ...old.settings, printer: 'Bambu Lab A1 mini' } } }),
+    '',
+  )
+  for (const thumbnails of ['', '300x300']) {
+    const saved = unpack(await loadProject(saveProject(pack({ ...old, thumbnails }))))
+    assert.equal(saved.thumbnails, thumbnails)
+  }
+  const data = pack({ ...old, thumbnails: '300x300' })
+  ;(data.state as { thumbnails: string }).thumbnails = '9999x1'
+  assert.throws(() => unpack(data), /project details/)
+})
