@@ -3,6 +3,8 @@ import { filamentDiameter, properties } from './materials'
 import { printerOf } from '../printers'
 import { expandGcode, type GcodeContext } from './machine'
 import { validate } from './validate'
+import { measureLayer, type Cursor } from './insights'
+import { Planner, kernelLimits } from './motion'
 import { createSlicer, type SliceLayer } from 'three-slicer'
 import type { Layer, Settings, SliceResult } from './types'
 
@@ -276,6 +278,43 @@ function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: n
   return chunks.join('')
 }
 
+// The kernel's per-layer times do not line up with its layers one to one, and its
+// per-role split is empty, so time every move with the same machine limits and
+// scale the model to the kernel's total. The scale stays within a few percent.
+function attachMotion(chunks: { gcode: string; layer?: Layer }[], limits: object, total: number) {
+  const planner = new Planner(kernelLimits(limits as Record<string, number>))
+  const cursor: Cursor = { x: 0, y: 0, z: 0, f: 0 }
+  const section = Math.PI * (filamentDiameter / 2) ** 2
+  const empty = new Float32Array(0)
+  let modeled = 0,
+    unmatched = 0
+  const measured = chunks.map(({ gcode, layer }) => {
+    const motion = measureLayer(gcode, layer?.segments ?? empty, planner, cursor, section)
+    modeled += motion.roleTime.reduce((sum, t) => sum + t, 0)
+    return { motion, layer }
+  })
+  const scale = modeled > 0 && total > 0 ? total / modeled : 1
+  // Startup and the footer belong to the nearest layer so the layer times add up to the total.
+  let carry = new Float32Array(8)
+  let last: Layer | undefined
+  for (const { motion, layer } of measured) {
+    if (!layer) {
+      motion.roleTime.forEach((t, i) => ((last?.roleTime ?? carry)[i] += t * scale))
+      continue
+    }
+    const roleTime = motion.roleTime.map((t, i) => t * scale + carry[i])
+    carry = new Float32Array(8)
+    layer.speeds = motion.speeds
+    layer.flows = motion.flows
+    layer.roleFilament = motion.roleFilament
+    layer.roleTime = roleTime
+    unmatched += motion.unmatched
+    last = layer
+  }
+  for (const { layer } of measured) if (layer) layer.seconds = layer.roleTime!.reduce((sum, t) => sum + t, 0)
+  return { modeled, unmatched }
+}
+
 export async function runSlice(
   points: Float32Array,
   settings: Settings,
@@ -295,6 +334,9 @@ export async function runSlice(
     chunks: string[] = []
   let lastProgress = 0,
     totalSegments = 0
+  // Timing needs the limits the kernel applied, which arrive with the stats. Keep each
+  // layer's G-code until then and time it afterwards.
+  const timing: { gcode: string; layer?: Layer }[] = []
   try {
     const result = slicer.slice(stl, parameters(settings, maxZ), {
       onProgress(done, total) {
@@ -306,11 +348,12 @@ export async function runSlice(
         // The kernel uses XY travel feed even for vertical moves. Set a
         // separate 5 mm/s ceiling on pure Z moves for lead-screw machines.
         if (exportCode) chunks.push(layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F300'))
+        const timed = !estimatesOnly && timing[timing.push({ gcode: layer.gcode }) - 1]
         if (layer.idx < 0 || !layer.paths.length) return
         totalSegments += layer.paths.length / 8
         if (totalSegments > 5_000_000)
           throw new Error('Too many moves for this preview. Increase the layer height or reduce infill.')
-        if (!estimatesOnly) layers.push(preview(layer, settings.bed))
+        if (timed) layers.push((timed.layer = preview(layer, settings.bed)))
       },
     })
     if (result.error) throw new Error(result.error)
@@ -327,6 +370,7 @@ export async function runSlice(
     const grams = meters * Math.PI * (filamentDiameter / 2) ** 2 * properties(settings.material).density
     const seconds = Math.round(stats.time_estimate)
     const gcode = exportCode ? preparePrint(chunks, settings, layers, seconds, meters) : ''
+    const motion = estimatesOnly ? undefined : attachMotion(timing, stats.machine_limits, stats.time_estimate)
     report(1)
     return {
       gcode,
@@ -334,6 +378,7 @@ export async function runSlice(
       seconds,
       grams,
       meters,
+      ...(motion && { modelSeconds: motion.modeled }),
       warnings: (result.warnings ?? []).map((reason) =>
         reason === 'sparse_infill_pattern_unsupported'
           ? 'This infill pattern was unavailable. Rectilinear infill was used.'

@@ -1,4 +1,5 @@
 import { runSlice } from './kernel'
+import { layerBuffers } from './insights'
 import type { Job, Reply } from './types'
 
 const send = (message: Reply, transfer: Transferable[] = []) => self.postMessage(message, { transfer })
@@ -11,10 +12,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
       (progress) => send({ progress }),
       data.estimatesOnly,
     )
-    send(
-      { result },
-      result.layers.flatMap((layer) => [layer.segments.buffer, layer.widths.buffer] as ArrayBuffer[]),
-    )
+    send({ result }, result.layers.flatMap(layerBuffers))
   } catch (cause) {
     const error =
       cause instanceof Error && !(cause instanceof WebAssembly.RuntimeError)

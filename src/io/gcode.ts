@@ -1,4 +1,5 @@
 import type { Layer, SliceResult, Settings } from '../engine'
+import { defaultLimits, Planner } from '../engine/motion'
 
 export type GcodeView = SliceResult & {
   filename: string
@@ -74,7 +75,6 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     band = 0,
     moves = 0,
     total = 0,
-    elapsed = 0,
     reported = 0,
     grams = 0,
     outside = false,
@@ -88,7 +88,22 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
   let level: number | undefined
   let segments: number[] = [],
     widths: number[] = [],
+    speeds: number[] = [],
+    flows: number[] = [],
     travel: number[] = []
+  // Time every move with a trapezoid planner and the limits the file sets, if any.
+  const limits = { ...defaultLimits }
+  const planner = new Planner(limits)
+  let slots: number[] = [],
+    filament = new Float32Array(8)
+  const layerTimes = () => {
+    const times = planner.finish(),
+      roleTime = new Float32Array(8)
+    for (let i = 0; i < times.length; i++) roleTime[slots[i]] += times[i]
+    slots = []
+    return roleTime
+  }
+  let carried = new Float32Array(8)
   const source = (slicers.exec(text.slice(0, 15000))?.[1] ?? 'G-code')
     .replace('_SteamEngine', '')
     .replace('BambuStudio', 'Bambu Studio')
@@ -96,14 +111,14 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
   function open(plane: number) {
     if (level !== undefined) {
       if (layers.length >= 10000) throw Error('This G-code exceeds the 10,000 layer preview limit.')
-      layers.push({
-        z: level,
-        height,
-        segments: new Float32Array(segments),
-        widths: new Float32Array(widths),
-      })
+      layers.push(close())
       segments = []
       widths = []
+      speeds = []
+      flows = []
+    } else {
+      // Startup before the first layer counts toward it.
+      carried = layerTimes()
     }
     // Bead height is the rise since the previous layer. Sequential prints and
     // rafts can step down or jump, so fall back to the slicer's tag.
@@ -112,10 +127,32 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     level = plane
     band ||= Math.min(1, Math.max(0.05, plane))
   }
+  function close(): Layer {
+    const roleTime = layerTimes().map((t, i) => t + carried[i])
+    carried = new Float32Array(8)
+    const roleFilament = filament
+    filament = new Float32Array(8)
+    return {
+      z: level!,
+      height,
+      segments: new Float32Array(segments),
+      widths: new Float32Array(widths),
+      speeds: new Float32Array(speeds),
+      flows: new Float32Array(flows),
+      roleTime,
+      roleFilament,
+      seconds: roleTime.reduce((sum, t) => sum + t, 0),
+    }
+  }
+  // Queue a move for timing once its layer is known.
+  function plan(dx: number, dy: number, dz: number, de: number) {
+    const xy = dx * dx + dy * dy > 1e-10
+    planner.push(dx, dy, dz, de, feed / 60)
+    slots.push(!xy || !started ? 7 : de > 0 ? role : 0)
+  }
   function line(x1: number, y1: number, x2: number, y2: number, extrusion: number) {
     const length = Math.hypot(x2 - x1, y2 - y1)
     if (length < 0.00001) return
-    if (feed > 0) elapsed += (length * 60) / feed
     const deposit = extrusion > 0
     if (deposit) total += extrusion
     if (!started) return
@@ -136,15 +173,20 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     }
     // Hold travel until the next extrusion shows which layer it leads into.
     if (!deposit) {
-      if (level !== undefined) travel.push(x1, y1, x2, y2)
+      if (level !== undefined) travel.push(x1, y1, x2, y2, feed / 60)
       return
     }
-    for (let i = 0; i < travel.length; i += 4) {
+    for (let i = 0; i < travel.length; i += 5) {
       segments.push(travel[i], travel[i + 1], travel[i + 2], travel[i + 3], 0)
       widths.push(0)
+      speeds.push(travel[i + 4])
+      flows.push(0)
     }
     travel = []
     segments.push(x1, y1, x2, y2, role)
+    speeds.push(feed / 60)
+    flows.push(feed > 0 ? (extrusion * section * feed) / 60 / length : 0)
+    filament[role] += extrusion
     // Without a width tag, size the bead from the filament it consumed.
     const bead = width || (extrusion * section) / (length * height) + height * (1 - Math.PI / 4)
     widths.push(bead > 0.05 && bead < 3 ? bead : 0)
@@ -177,9 +219,34 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
       .split(';', 1)[0]
       .replace(/\([^)]*\)/g, '')
       .toUpperCase()
+    if (command.startsWith('SET_VELOCITY_LIMIT')) {
+      const accel = Number(/ACCEL=([\d.]+)/.exec(command)?.[1])
+      if (accel > 0) limits.accelPrint = limits.accelTravel = limits.maxAccelXY = accel
+      continue
+    }
     const m = /^(?:N\d+\s*)?([GM])0*(\d+)(?![\d.])/.exec(command)
     if (!m) continue
     const id = m[1] + m[2]
+    if (id === 'M201' || id === 'M203' || id === 'M204' || id === 'M205') {
+      const value = (letter: string) =>
+        Number(new RegExp(letter + '\\s*([\\d.]+)').exec(command.slice(4))?.[1])
+      const set = (key: keyof typeof limits, n: number) => {
+        if (n > 0 && n < 1e6) limits[key] = n
+      }
+      if (id === 'M201') set('maxAccelXY', value('X'))
+      if (id === 'M203') {
+        set('maxSpeedXY', value('X'))
+        set('maxSpeedZ', value('Z'))
+        set('maxSpeedE', value('E'))
+      }
+      if (id === 'M204') {
+        set('accelPrint', value('P') || value('S'))
+        set('accelTravel', value('T') || value('S'))
+        set('accelRetract', value('R'))
+      }
+      if (id === 'M205') set('jerkXY', value('X'))
+      continue
+    }
     // Klipper and RepRapFirmware keep M83 across G90. Slicers targeting Marlin
     // repeat it, so an explicit extruder mode always wins.
     if (id === 'M82' || id === 'M83') {
@@ -212,6 +279,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
       nz = next('Z', z, relative),
       ne = next('E', e, relativeE ?? relative)
     if (nz !== z && !(ne > e && (nx !== x || ny !== y))) lifted = true
+    const rise = nz - z
     z = nz
     if (Math.max(Math.abs(nx), Math.abs(ny), Math.abs(z)) > 10000)
       throw Error('Path coordinates exceed the preview range.')
@@ -221,6 +289,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
       if (args.I === undefined && args.J === undefined) {
         warnings.add('Radius-only arcs appear as straight lines.')
         line(x, y, nx, ny, ne - e)
+        plan(nx - x, ny - y, rise, ne - e)
       } else {
         const cx = x + (args.I ?? 0),
           cy = y + (args.J ?? 0),
@@ -236,21 +305,26 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
           const px = k === steps ? nx : cx + radius * Math.cos(angle),
             py = k === steps ? ny : cy + radius * Math.sin(angle)
           line(x, y, px, py, (ne - e) / steps)
+          plan(px - x, py - y, rise / steps, (ne - e) / steps)
           x = px
           y = py
         }
       }
-    } else line(x, y, nx, ny, ne - e)
+    } else {
+      line(x, y, nx, ny, ne - e)
+      plan(nx - x, ny - y, rise, ne - e)
+    }
     x = nx
     y = ny
     e = ne
   }
-  for (let i = 0; i < travel.length; i += 4) {
+  for (let i = 0; i < travel.length; i += 5) {
     segments.push(travel[i], travel[i + 1], travel[i + 2], travel[i + 3], 0)
     widths.push(0)
+    speeds.push(travel[i + 4])
+    flows.push(0)
   }
-  if (level !== undefined)
-    layers.push({ z: level, height, segments: new Float32Array(segments), widths: new Float32Array(widths) })
+  if (level !== undefined) layers.push(close())
   if (!layers.length) throw Error('No extrusion paths found. Choose a plain-text FDM G-code file.')
   if (minX < 0 || minY < 0 || maxX > bed[0] || maxY > bed[1]) outside = true
   const timed = reported > 0 && Number.isFinite(reported)
@@ -265,7 +339,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     gcode: '',
     grams,
     meters: total / 1000,
-    seconds: timed ? reported : Math.round(elapsed),
+    seconds: timed ? reported : Math.round(layers.reduce((sum, l) => sum + l.seconds!, 0)),
     layers,
     warnings: [...warnings],
   }
