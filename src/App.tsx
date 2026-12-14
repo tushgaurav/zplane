@@ -68,7 +68,8 @@ import {
   type Part,
   type Project,
 } from './project'
-import { printerFor } from './printers'
+import { printerOf } from './printers'
+import { MachineExportNote, usesCustomGcode } from './MachineExport'
 import { GcodePanel } from './GcodePanel'
 import { readGcode } from './io/readGcode'
 import type { GcodeView } from './io/gcode'
@@ -147,7 +148,7 @@ function App() {
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && (external ?? result)
-  const output = printerFor(s.printer)?.output
+  const output = printerOf(s)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
   const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
@@ -1217,11 +1218,14 @@ function App() {
               Object bounds overlap. Intersecting models may merge. Check the layer preview before printing.
             </p>
           )}
-          <p>
-            {output === 'klipper'
-              ? 'This file uses Klipper with relative extrusion. Confirm that your K1 has the stock START_PRINT and END_PRINT macros, and check temperatures and machine limits before printing.'
-              : 'Check the preview, temperatures and machine limits before printing. This file uses generic Marlin start and end commands with homing and relative extrusion. It has no custom leveling routine.'}
-          </p>
+          <MachineExportNote settings={s} />
+          {!usesCustomGcode(s) && (
+            <p>
+              {output === 'klipper'
+                ? 'This file uses Klipper with relative extrusion. Confirm that your K1 has the stock START_PRINT and END_PRINT macros, and check temperatures and machine limits before printing.'
+                : 'Check the preview, temperatures and machine limits before printing. This file uses generic Marlin start and end commands with homing and relative extrusion. It has no custom leveling routine.'}
+            </p>
+          )}
           <button className="primary" onClick={() => save('gcode')}>
             <Download />
             Download G-Code · {fmt(show.gcode.length / 1e6)} MB
