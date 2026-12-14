@@ -24,7 +24,7 @@ import {
   plateState,
   platesOf,
 } from './plates'
-import { printerFor } from './printers'
+import { printerOf } from './printers'
 import { duration, fmt, partId, type Part, type Project } from './project'
 import './plates.css'
 
@@ -171,7 +171,7 @@ export function PlateList({
   const list = platesOf(p),
     active = activeIndex(p),
     bed = p.settings.bed
-  const model = printerFor(p.settings.printer)?.output === '3mf'
+  const model = printerOf(p.settings)?.output === '3mf'
   const rows = list.map((plate) => ({
     plate,
     state: plateState(plate.parts, bed),

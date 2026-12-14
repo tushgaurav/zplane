@@ -21,11 +21,12 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { ProcessTools } from './ProcessTools'
-import { automatic, nozzleBound } from './engine/processSettings'
-import { printerFor, printers } from './printers'
+import { automatic } from './engine/processSettings'
+import { printerOf } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
+import { PrinterDialog } from './PrinterDialog'
 import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
-import { colors, materials, presets, duration, fmt, type Project, type XYZ } from './project'
+import { colors, materials, presets, duration, fmt, type Project } from './project'
 import type { Settings, SliceResult } from './engine'
 import { pathColors } from './geometry/toolpaths'
 
@@ -51,7 +52,7 @@ export function Inspector({
   const [advanced, setAdvanced] = useState(false)
   const [modal, setModal] = useState('')
   const s = p.settings
-  const profile = printerFor(s.printer)!
+  const profile = printerOf(s)!
   const update = (o: Partial<Settings>) => change({ settings: { ...s, ...o } })
   const auto: Partial<Record<keyof Settings, number>> = automatic(s)
   const num = (
@@ -217,108 +218,8 @@ export function Inspector({
     </>
   )
 }
-function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Partial<Settings>) => void }) {
-  const [selected, setPrinter] = useState(printerFor(s.printer)!),
-    [diameter, setNozzle] = useState(s.nozzle),
-    [customBed, setCustomBed] = useState(s.bed)
-  const nozzle = selected.nozzles.includes(diameter) ? diameter : 0.4
-  const bed = selected.brand ? selected.bed : customBed
-  const expert = { ...s.expert }
-  if (nozzle !== s.nozzle) for (const key of nozzleBound) delete expert[key]
-  const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
-  return (
-    <>
-      {(['Creality', 'Bambu Lab', undefined] as const).map((brand) => (
-        <section key={brand ?? 'custom'} className="printer-group" aria-label={brand ?? 'Custom'}>
-          {brand && (
-            <div className="printer-manufacturer">
-              <BrandLogo brand={brand} />
-            </div>
-          )}
-          <div className="choice-list">
-            {printers
-              .filter((pr) => pr.brand === brand)
-              .map((pr) => (
-                <button
-                  key={pr.name}
-                  aria-label={pr.name}
-                  aria-description={pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}
-                  aria-pressed={pr === selected}
-                  onClick={() => setPrinter(pr)}
-                >
-                  <PrinterArt frame={pr.frame} />
-                  <span>
-                    <strong>{pr.brand ? pr.name.slice(pr.brand.length + 1) : pr.name}</strong>
-                    <small>{pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}</small>
-                  </span>
-                  {pr === selected && <Check className="printer-check" />}
-                </button>
-              ))}
-          </div>
-        </section>
-      ))}
-      {!selected.brand &&
-        bed.map((n, i) => (
-          <Row key={i} label={['Width (X)', 'Depth (Y)', 'Height (Z)'][i]}>
-            <Num
-              label={'Bed ' + 'XYZ'[i]}
-              unit="mm"
-              value={n}
-              min={10}
-              max={2000}
-              onChange={(n) => {
-                const a = [...bed] as XYZ
-                a[i] = n
-                setCustomBed(a)
-              }}
-            />
-          </Row>
-        ))}
-      <Row label="Nozzle diameter">
-        <Select
-          label="Nozzle diameter"
-          options={selected.nozzles.map((x) => x + ' mm')}
-          value={nozzle + ' mm'}
-          onChange={(v) => setNozzle(parseFloat(v))}
-        />
-      </Row>
-      <p className="printer-note">
-        {selected.output === '3mf'
-          ? 'Preview layers here. Export the model as 3MF and slice it in Bambu Studio to print. Print settings stay in Zplane.'
-          : selected.output === 'klipper'
-            ? 'For a stock K1 with Klipper. Check that your printer supports the START_PRINT and END_PRINT macros.'
-            : 'Generic Marlin G-code for a single extruder with 1.75 mm filament. Check your machine limits and start sequence before printing.'}
-      </p>
-      {clamped && (
-        <p className="caution">
-          This profile will lower the nozzle or bed temperature. Check your filament settings before slicing.
-        </p>
-      )}
-      <button
-        className="primary"
-        onClick={() =>
-          done({
-            printer: selected.name,
-            expert: Object.keys(expert).length ? expert : undefined,
-            nozzle,
-            bed,
-            layerHeight: nozzle === s.nozzle ? s.layerHeight : +(nozzle * 0.5).toFixed(2),
-            nozzleTemp: Math.min(s.nozzleTemp, selected.maxNozzle),
-            bedTemp: Math.min(s.bedTemp, selected.maxBed),
-            firstNozzleTemp: s.firstNozzleTemp && Math.min(s.firstNozzleTemp, selected.maxNozzle),
-            firstBedTemp:
-              s.firstBedTemp === undefined ? undefined : Math.min(s.firstBedTemp, selected.maxBed),
-            retraction: selected.name === s.printer || !selected.brand ? s.retraction : selected.retraction,
-          })
-        }
-      >
-        Apply Printer
-      </button>
-    </>
-  )
-}
 function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) => void }) {
-  const profile = printerFor(p.settings.printer)!
+  const profile = printerOf(p.settings)!
   const [s, set] = useState(p.settings),
     [color, setColor] = useState(p.color),
     [price, setPrice] = useState(p.price)

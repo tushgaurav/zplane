@@ -2,7 +2,7 @@ import type { BufferGeometry } from 'three'
 import { validate } from '../engine/validate'
 import { samples } from '../models'
 import { activeIndex, maxParts, maxPlates, platesOf } from '../plates'
-import { printerFor } from '../printers'
+import { printerOf } from '../printers'
 import { materials, type Part, type Project, type XYZ } from '../project'
 import { prepareMesh } from './mesh'
 import type { ProjectData } from './project'
@@ -90,8 +90,8 @@ function checkState(s: StoredProject): StoredPlate[] {
   }
   if (plates.reduce((n, q) => n + q.parts.length, 0) > maxParts) throw new Error('Invalid project details.')
   validate(s.settings)
-  const printer = printerFor(s.settings.printer)
-  if (!printer || (printer.name !== 'Custom Marlin' && printer.bed.some((n, i) => n !== s.settings.bed[i]))) {
+  const printer = printerOf(s.settings)
+  if (!printer || (printer.frame !== 'custom' && printer.bed.some((n, i) => n !== s.settings.bed[i]))) {
     throw new Error('The build volume does not match a known printer.')
   }
   if (!materials.some((m) => m.name === s.settings.material)) throw new Error('Unknown filament material.')

@@ -120,3 +120,35 @@ test('plates, their names, shared meshes and the active plate survive a project 
   ]
   for (const values of invalid) assert.throws(() => unpack({ ...data, state: { ...state, ...values } }))
 })
+
+test('a project with a user printer and custom G-code opens the same without saved printers', async () => {
+  const input = initial()
+  input.settings = {
+    ...input.settings,
+    printer: 'Workshop Voron 0.2',
+    bed: [120, 120, 120],
+    nozzle: 0.4,
+    machine: {
+      definition: { flavor: 'klipper', nozzles: [0.4, 0.6], retraction: 0.5, maxNozzle: 300, maxBed: 110 },
+      start: 'PRINT_START BED=[bed_temperature_initial_layer_single]\nG28',
+      end: 'PRINT_END',
+    },
+  }
+  input.parts = [newPart('Cube', new BoxGeometry(10, 10, 10))]
+  const output = unpack(await loadProject(saveProject(pack(input))))
+  assert.deepEqual(output.settings, input.settings)
+  // Overrides on a built-in printer also travel with the project.
+  const ender = { ...initial(), parts: input.parts }
+  ender.settings = { ...ender.settings, machine: { end: 'M84' } }
+  assert.deepEqual(unpack(await loadProject(saveProject(pack(ender)))).settings.machine, { end: 'M84' })
+  const state = Object(pack(input).state)
+  const reject = (settings: object) =>
+    assert.throws(() =>
+      unpack({ ...pack(input), state: { ...state, settings: { ...state.settings, ...settings } } }),
+    )
+  reject({ machine: undefined })
+  reject({ machine: { ...input.settings.machine, start: 'G28\x1b' } })
+  reject({ printer: 'Creality Ender-3 V2' })
+  reject({ printer: 'Creality Ender-3 V2', bed: [220, 220, 250] })
+  reject({ nozzle: 0.8 })
+})

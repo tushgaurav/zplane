@@ -32,6 +32,23 @@ export interface Settings {
   firstBedTemp?: number
   printer?: string
   expert?: Partial<ExpertSettings>
+  /** Custom printer definition or start/end G-code override. Absent means the built-in defaults. */
+  machine?: MachineSettings
+}
+
+export interface MachineDefinition {
+  flavor: 'marlin' | 'klipper'
+  nozzles: number[]
+  retraction: number
+  maxNozzle: number
+  maxBed: number
+}
+
+export interface MachineSettings {
+  /** Required for a printer that is not built in, forbidden for a built-in one. */
+  definition?: MachineDefinition
+  start?: string
+  end?: string
 }
 
 export interface Layer {

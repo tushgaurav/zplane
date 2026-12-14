@@ -1,0 +1,222 @@
+.my-printers h4 {
+  margin: 0;
+}
+.my-printers .secondary {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  gap: 5px;
+}
+.my-printers .secondary svg {
+  width: 14px;
+  height: 14px;
+}
+.my-printers::after {
+  order: 1;
+}
+.my-printers h4 {
+  order: 0;
+}
+.my-printers .secondary {
+  order: 2;
+}
+.printer-empty {
+  margin: 0;
+  font-size: 12px;
+}
+.gcode-source .secondary {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  gap: 6px;
+}
+.gcode-source .secondary svg {
+  width: 14px;
+  height: 14px;
+}
+.printer-manage {
+  margin-top: 8px;
+}
+button.link {
+  display: inline;
+  padding: 0;
+  color: var(--accent);
+  font-size: inherit;
+  font-weight: 550;
+  white-space: normal;
+  text-align: left;
+}
+.printer-confirm p {
+  overflow-wrap: anywhere;
+}
+.machine-editor h3 {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.machine-name {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 550;
+  margin-bottom: 6px;
+}
+.machine-name input,
+.gcode-block textarea {
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  font-weight: 450;
+}
+.machine-name input {
+  padding: 10px;
+  width: 100%;
+}
+.nozzle-sizes {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.nozzle-sizes > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.nozzle-sizes button {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.nozzle-sizes button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+.nozzle-sizes button:disabled {
+  opacity: 1;
+}
+.gcode-block {
+  margin-top: 16px;
+}
+.gcode-block label {
+  font-size: 13px;
+  font-weight: 620;
+}
+.gcode-block textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px;
+  resize: vertical;
+  font:
+    12px/1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+  letter-spacing: 0;
+  tab-size: 4;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.gcode-block textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.machine-editor code,
+.gcode-view pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0;
+}
+.machine-editor code {
+  font-size: 12px;
+  color: var(--ink);
+}
+.placeholders {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.placeholders summary {
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--accent);
+}
+.placeholders p {
+  margin: 8px 0;
+}
+.placeholders dl {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+.placeholders dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 190px) minmax(0, 1fr);
+  gap: 10px;
+}
+.placeholders dd {
+  margin: 0;
+  color: var(--text);
+  display: grid;
+  gap: 2px;
+}
+.placeholders small {
+  overflow-wrap: anywhere;
+}
+.gcode-issues {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  color: var(--error);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.machine-editor .caution {
+  margin: 10px 0 0;
+}
+.gcode-source p {
+  margin: 12px 0 10px;
+}
+.gcode-view pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gcode-view {
+  margin-bottom: 14px;
+}
+@media (max-width: 540px) {
+  .placeholders dl > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+@media (max-width: 540px) {
+  .my-printers::after {
+    display: none;
+  }
+  .my-printers {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .my-printers h4 {
+    flex: 1 0 100%;
+  }
+  .my-printers .secondary {
+    flex: 1;
+  }
+}

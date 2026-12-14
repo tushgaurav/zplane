@@ -1,4 +1,4 @@
-import { printerFor } from '../printers'
+import { printerOf } from '../printers'
 import { properties } from './materials'
 import type { Settings } from './types'
 
@@ -119,13 +119,13 @@ export function expertDefaults(
 
 // What the engine uses when an optional process setting is unset. The inspector
 // shows these too, so a preset that omits a field never displays a misleading zero.
-export function automatic(s: Pick<Settings, 'material' | 'printer'>) {
+export function automatic(s: Pick<Settings, 'material' | 'printer' | 'machine'>) {
   return {
     topLayers: 4,
     bottomLayers: 3,
     supportAngle: 45,
     fan: properties(s.material).fan,
-    retraction: printerFor(s.printer)?.retraction ?? 0.8,
+    retraction: printerOf(s)?.retraction ?? 0.8,
     brimWidth: 5,
     travelSpeed: 150,
   }
