@@ -117,7 +117,7 @@ export function PreviewInsights({
           </Row>
           <p>
             A picture of this plate in the file header for printer screens, Mainsail, Fluidd and OctoPrint.
-            The small one is for file lists. Each adds a few kilobytes.
+            The small one is for file lists. Expect 20 to 100 KB more per file.
           </p>
         </div>
       )}
