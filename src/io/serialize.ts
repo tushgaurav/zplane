@@ -94,7 +94,9 @@ function checkState(s: StoredProject): StoredPlate[] {
   if (!printer || (printer.frame !== 'custom' && printer.bed.some((n, i) => n !== s.settings.bed[i]))) {
     throw new Error('The build volume does not match a known printer.')
   }
-  if (!materials.some((m) => m.name === s.settings.material)) throw new Error('Unknown filament material.')
+  // validate() checked a filament's own material type.
+  if (!s.settings.filament && !materials.some((m) => m.name === s.settings.material))
+    throw new Error('Unknown filament material.')
   const ids = new Set<string>()
   for (const item of plates.flatMap((q) => q.parts)) {
     if (!item || !validName(item.id) || ids.has(item.id) || !validName(item.name))

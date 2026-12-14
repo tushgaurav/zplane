@@ -550,3 +550,115 @@ test('a built-in printer with a start override keeps its default end block', asy
   assert.doesNotMatch(gcode, /M190 S60/)
   assert.match(gcode, /M104 S0\nM140 S0\nM107\nM400\nM84\n$/)
 })
+
+test('filament density, diameter and flow ratio change extrusion and mass', async () => {
+  const part = box(100, 83)
+  const generic = await runSlice(part, profile)
+  const pla = { name: 'Shop PLA', diameter: 1.75, density: 1.24, maxFlow: 12, flowRatio: 1 }
+  const same = await runSlice(part, { ...profile, filament: pla })
+  // The built-in PLA and an identical filament slice the same.
+  assert.equal(same.gcode, generic.gcode)
+  assert.equal(same.grams, generic.grams)
+  const heavy = await runSlice(part, { ...profile, filament: { ...pla, density: 2.48 } })
+  assert.equal(heavy.meters, generic.meters)
+  assert.ok(Math.abs(heavy.grams / generic.grams - 2) < 1e-9)
+  // Thicker filament feeds less length for the same volume, so the mass stays put.
+  const thick = await runSlice(part, { ...profile, filament: { ...pla, diameter: 2.85 } })
+  assert.ok(Math.abs(thick.meters / generic.meters - (1.75 / 2.85) ** 2) < 0.01)
+  assert.ok(Math.abs(thick.grams / generic.grams - 1) < 0.01)
+  const e = (r: SliceResult) => Number(/^G1 X\S+ Y\S+ E([\d.]+)/m.exec(r.gcode.split('; LAYER 3 ')[1])![1])
+  assert.ok(e(thick) < e(generic) * 0.4)
+  assert.match(thick.gcode, /^; LAYER 0 /m)
+  // Filament and process flow ratios multiply, as in OrcaSlicer.
+  const under = await runSlice(part, { ...profile, filament: { ...pla, flowRatio: 0.9 } })
+  assert.ok(Math.abs(under.meters / generic.meters - 0.9) < 0.01)
+  const both = await runSlice(part, {
+    ...profile,
+    filament: { ...pla, flowRatio: 0.9 },
+    expert: { flowRatio: 0.9 },
+  })
+  assert.ok(Math.abs(both.meters / generic.meters - 0.81) < 0.01)
+})
+
+test('the filament volumetric limit caps extrusion speed and lengthens the print', async () => {
+  const fast = { ...wide, speed: 150 }
+  const pla = { name: 'Shop PLA', diameter: 1.75, density: 1.24, maxFlow: 30, flowRatio: 1 }
+  const open = await runSlice(block, { ...fast, filament: pla })
+  const capped = await runSlice(block, { ...fast, filament: { ...pla, maxFlow: 3 } })
+  const top = (r: SliceResult) =>
+    Math.max(...[...r.gcode.matchAll(/^G1 X\S+ Y\S+ E\S+ F(\d+)/gm)].map((m) => +m[1]))
+  assert.equal(top(open), 9000)
+  // 3 mm³/s through a 0.42 × 0.2 mm bead with rounded sides, as OrcaSlicer models it, is about 40 mm/s.
+  const bead = (0.42 - 0.2 * (1 - Math.PI / 4)) * 0.2
+  assert.ok(Math.abs(top(capped) - (3 / bead) * 60) < 5, String(top(capped)))
+  assert.ok(capped.seconds > open.seconds * 1.3, `${capped.seconds} vs ${open.seconds}`)
+  assert.equal(capped.meters, open.meters)
+  // The built-in TPU keeps its old 3 mm³/s cap.
+  const tpu = await runSlice(block, { ...fast, material: 'TPU' })
+  assert.ok(top(tpu) <= top(capped) * 1.1)
+})
+
+test('filament pressure advance, cooling and retraction reach the G-code unless an expert override is set', async () => {
+  const part = box(100, 83)
+  const pla = { name: 'Shop PLA', diameter: 1.75, density: 1.24, maxFlow: 12, flowRatio: 1 }
+  const generic = await runSlice(part, profile)
+  assert.doesNotMatch(generic.gcode, /^M900/m)
+  const tuned = await runSlice(part, {
+    ...profile,
+    filament: { ...pla, pressureAdvance: 0.035, fanOffLayers: 3, fullFanLayer: 6, minLayerTime: 30 },
+  })
+  assert.match(tuned.gcode, /^M109 S205\nM900 K0\.035\b.*\nG92 E0/m)
+  const fanAt = (r: SliceResult, speed?: number) =>
+    r.gcode
+      .split('; LAYER ')
+      .findIndex((l) => (speed ? l.includes('M106 S' + speed) : /^M106 S[1-9]/m.test(l))) - 1
+  assert.deepEqual([fanAt(generic), fanAt(generic, 255)], [1, 3])
+  assert.deepEqual([fanAt(tuned), fanAt(tuned, 255)], [3, 6])
+  assert.ok(tuned.seconds > generic.seconds)
+  const expert = await runSlice(part, {
+    ...profile,
+    filament: { ...pla, pressureAdvance: 0.035, fanOffLayers: 3 },
+    expert: { pressureAdvance: 0.06, fanOffLayers: 2 },
+  })
+  assert.match(expert.gcode, /^M900 K0\.06\b/m)
+  assert.equal(fanAt(expert), 2)
+  // Retraction length replaces the printer default; the Retraction field still wins when set.
+  const twin = new Float32Array([...box(100, 100), ...box(125, 100)])
+  const base = await runSlice(twin, profile)
+  assert.match(base.gcode, /^G1 E-5\.0000 F1800$/m)
+  const retracting = { ...pla, retraction: 1.2, retractSpeed: 40, zHop: 0.8, minTravel: 15 }
+  const short = await runSlice(twin, { ...profile, filament: retracting })
+  assert.match(short.gcode, /^G1 E-1\.2000 F2400$/m)
+  assert.doesNotMatch(short.gcode, /^G1 E-5\.0000/m)
+  const hops = (r: SliceResult) => new Set(r.gcode.match(/^G1 Z[\d.]+(?= F)/gm)).size
+  assert.ok(hops(short) > hops(base))
+  const retracts = (r: SliceResult) => r.gcode.match(/^G1 E-/gm)?.length ?? 0
+  assert.ok(retracts(short) < retracts(base))
+  const field = await runSlice(twin, { ...profile, retraction: 3, filament: retracting })
+  assert.match(field.gcode, /^G1 E-3\.0000 F2400$/m)
+})
+
+test('a library filament prints its own temperatures and fan', async () => {
+  const s: Settings = {
+    ...profile,
+    material: 'PETG',
+    nozzleTemp: 255,
+    bedTemp: 70,
+    firstNozzleTemp: 250,
+    fan: 90,
+    filament: {
+      name: 'Generic PETG',
+      vendor: 'Generic',
+      diameter: 1.75,
+      density: 1.27,
+      maxFlow: 12,
+      flowRatio: 0.95,
+    },
+  }
+  const { gcode } = await runSlice(box(100, 83), s)
+  assert.match(gcode, /^M190 S70\nG28/m)
+  assert.match(gcode, /^M109 S250\n/m)
+  assert.match(gcode.split('; LAYER 1 ')[1], /^M104 S255\b/m)
+  assert.match(gcode, /^M106 S230\b/m)
+  assert.match(gcode, /\| PETG \|/)
+})

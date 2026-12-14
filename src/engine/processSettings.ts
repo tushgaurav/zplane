@@ -1,6 +1,6 @@
 import { printerOf } from '../printers'
 import { properties } from './materials'
-import type { Settings } from './types'
+import type { FilamentSettings, Settings } from './types'
 
 export const seams = ['Back', 'Nearest', 'Aligned', 'Random'] as const
 export const wallOrders = ['Inner first', 'Outer first'] as const
@@ -63,8 +63,10 @@ export interface ExpertSettings {
 }
 
 export function expertDefaults(
-  s: Pick<Settings, 'nozzle' | 'speed'> & Partial<Pick<Settings, 'layerHeight' | 'expert'>>,
+  s: Pick<Settings, 'nozzle' | 'speed'> & Partial<Pick<Settings, 'layerHeight' | 'expert' | 'filament'>>,
 ): ExpertSettings {
+  // A filament's cooling, retraction and pressure advance replace these defaults. Expert overrides still win.
+  const f: Partial<FilamentSettings> = s.filament ?? {}
   const lineWidth = +(s.nozzle * 1.05).toFixed(4)
   // Feature widths follow the general line width, as the kernel does when they are unset.
   const width = s.expert?.lineWidth ?? lineWidth
@@ -75,8 +77,8 @@ export function expertDefaults(
     infillAngle: 45,
     firstSpeed: Math.min(s.speed, 20),
     bridgeSpeed: 25,
-    zHop: 0.4,
-    retractSpeed: 30,
+    zHop: f.zHop ?? 0.4,
+    retractSpeed: f.retractSpeed ?? 30,
     skirtLoops: 1,
     skirtDistance: 2,
     firstLayerHeight: s.layerHeight ?? 0.2,
@@ -97,7 +99,7 @@ export function expertDefaults(
     sparseSpeed: s.speed,
     solidSpeed: s.speed,
     supportSpeed: s.speed,
-    minTravel: 2,
+    minTravel: f.minTravel ?? 2,
     avoidCrossing: false,
     reduceInfillRetraction: false,
     buildPlateOnly: false,
@@ -109,23 +111,25 @@ export function expertDefaults(
     skirtHeight: 1,
     brimGap: 0,
     raftLayers: 0,
-    fanOffLayers: 1,
-    fullFanLayer: 3,
-    minLayerTime: 8,
+    fanOffLayers: f.fanOffLayers ?? 1,
+    fullFanLayer: f.fullFanLayer ?? 3,
+    minLayerTime: f.minLayerTime ?? 8,
     flowRatio: 1,
-    pressureAdvance: 0,
+    pressureAdvance: f.pressureAdvance ?? 0,
   }
 }
 
 // What the engine uses when an optional process setting is unset. The inspector
 // shows these too, so a preset that omits a field never displays a misleading zero.
-export function automatic(s: Pick<Settings, 'material' | 'printer' | 'machine'>) {
+export function automatic(
+  s: Pick<Settings, 'material' | 'printer' | 'machine'> & Pick<Partial<Settings>, 'filament'>,
+) {
   return {
     topLayers: 4,
     bottomLayers: 3,
     supportAngle: 45,
     fan: properties(s.material).fan,
-    retraction: printerOf(s)?.retraction ?? 0.8,
+    retraction: s.filament?.retraction ?? printerOf(s)?.retraction ?? 0.8,
     brimWidth: 5,
     travelSpeed: 150,
   }

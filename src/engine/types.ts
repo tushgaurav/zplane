@@ -34,6 +34,31 @@ export interface Settings {
   expert?: Partial<ExpertSettings>
   /** Custom printer definition or start/end G-code override. Absent means the built-in defaults. */
   machine?: MachineSettings
+  /** Filament properties beyond the temperatures and fan above. Absent means the built-in generic `material`. */
+  filament?: FilamentSettings
+}
+
+/** One filament. `material` in Settings holds its type, such as PETG-CF. Optional cooling, pressure advance
+ * and retraction values replace the process defaults, but an expert override still wins. */
+export interface FilamentSettings {
+  name: string
+  vendor?: string
+  /** mm */
+  diameter: number
+  /** g/cm³ */
+  density: number
+  /** Maximum volumetric speed in mm³/s. */
+  maxFlow: number
+  /** Multiplies the process flow ratio. */
+  flowRatio: number
+  pressureAdvance?: number
+  fanOffLayers?: number
+  fullFanLayer?: number
+  minLayerTime?: number
+  retraction?: number
+  retractSpeed?: number
+  zHop?: number
+  minTravel?: number
 }
 
 export interface MachineDefinition {
