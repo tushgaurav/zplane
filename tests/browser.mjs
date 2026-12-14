@@ -675,6 +675,59 @@ try {
     await sliced()
     console.log('Add Shape, Boolean and 3D Text OK')
   }
+  // --- orca process import ---
+  {
+    const storedPresets = () => page.evaluate(() => localStorage.getItem('zplane.processes.v1'))
+    const presetsBefore = await storedPresets()
+    const wallsBefore = await num('Wall loops').inputValue()
+    const nozzle = await page.evaluate(() => document.querySelector('.equipment-btn small')?.textContent)
+    const dialog = page.getByRole('dialog', { name: 'Saved Presets' })
+    await btn('Saved Presets').click()
+    // A user preset as OrcaSlicer saves it: the difference from a bundled system preset, as strings.
+    const orcaPreset = {
+      from: 'User',
+      inherits: '0.20mm Standard @BBL X1C',
+      name: 'Orca Six Walls',
+      print_settings_id: 'Orca Six Walls',
+      version: '2.3.0.4',
+      wall_loops: '6',
+      sparse_infill_density: '35%',
+      fuzzy_skin: 'external',
+    }
+    await dialog.getByLabel('Import OrcaSlicer Process').setInputFiles({
+      name: 'Orca Six Walls.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(orcaPreset)),
+    })
+    const report = dialog.locator('.orca-report')
+    await report.waitFor()
+    assert.match(await report.innerText(), /inherits 0\.20mm Standard @BBL X1C/)
+    assert.match(await report.innerText(), new RegExp(`Wall loops\\s+wall_loops\\s+${wallsBefore}\\s+6`))
+    assert.match(await report.innerText(), /Not available in Zplane[^]*Walls and surfaces\s+fuzzy_skin/)
+    assert.equal(await dialog.getByRole('textbox').inputValue(), 'Orca Six Walls')
+    await btn('Import Preset').click()
+    const imported = dialog.locator('.process-list button').filter({ hasText: 'Orca Six Walls' })
+    assert.equal(await imported.getAttribute('aria-pressed'), 'true')
+    await btn('Apply Preset').click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(await num('Wall loops').inputValue(), '6')
+    assert.equal(await num('Infill density').inputValue(), '35')
+    // The bundled library loads offline and lists presets for the current nozzle.
+    await btn('Saved Presets').click()
+    await btn('Browse Process Library').click()
+    await page.getByLabel('Search process presets').fill('Standard')
+    assert.ok((await dialog.getByRole('listitem').count()) > 0, nozzle)
+    await btn('Close Library').click()
+    // Remove the imported preset and restore the settings from before it.
+    await imported.click()
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Delete Preset', exact: true }).click()
+    await btn('Close').click()
+    await btn('Undo').click()
+    assert.equal(await num('Wall loops').inputValue(), wallsBefore)
+    assert.equal(await storedPresets(), presetsBefore)
+    console.log('OrcaSlicer process import OK')
+  }
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()
   await btn('Sage').click()

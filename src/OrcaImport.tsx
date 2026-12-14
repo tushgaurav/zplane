@@ -5,6 +5,9 @@ import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
 import { orcaLibrary, type OrcaLibrary } from './engine/orcaLibrary'
 import type { Settings } from './engine'
 
+export { mapOrcaProcess, readOrcaFile } from './engine/orcaProcess'
+export { orcaLibrary } from './engine/orcaLibrary'
+
 export function OrcaReport({
   report: r,
   sources,

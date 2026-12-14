@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bookmark,
   BookmarkPlus,
@@ -35,12 +35,16 @@ import {
   type ExpertSettings,
 } from './engine/processSettings'
 import type { Settings } from './engine'
-import { mapOrcaProcess, readOrcaFile, type OrcaImport, type OrcaSource } from './engine/orcaProcess'
-import { orcaLibrary, type OrcaLibrary } from './engine/orcaLibrary'
-import { OrcaBrowser, OrcaReport } from './OrcaImport'
+import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
+import type { OrcaLibrary } from './engine/orcaLibrary'
 import './process.css'
 
 type Props = { settings: Settings; update: (s: Settings) => void }
+
+// OrcaSlicer import and its process library load on first use, keeping them out of the first page load.
+const orcaModule = () => import('./OrcaImport')
+const OrcaBrowser = lazy(() => orcaModule().then((m) => ({ default: m.OrcaBrowser })))
+const OrcaReport = lazy(() => orcaModule().then((m) => ({ default: m.OrcaReport })))
 
 export function ProcessTools({ settings, update }: Props) {
   const [open, setOpen] = useState<'presets' | 'expert'>()
@@ -461,8 +465,9 @@ function PresetLibrary({ settings: s, update }: Props) {
   }
 
   // OrcaSlicer presets are reviewed before they are saved, and saved before they can be applied.
-  function review(sources: OrcaSource[], index: number, parents?: OrcaLibrary) {
-    const report = mapOrcaProcess(sources[index], s, parents, sources)
+  async function review(sources: OrcaSource[], index: number, parents?: OrcaLibrary) {
+    const map = (await orcaModule()).mapOrcaProcess
+    const report = map(sources[index], s, parents, sources)
     setOrca({ sources, index, report, parents })
     setIncoming(report.preset)
     setName(report.name)
@@ -473,13 +478,14 @@ function PresetLibrary({ settings: s, update }: Props) {
   async function importOrca(input: File) {
     reset()
     try {
+      const { readOrcaFile, orcaLibrary } = await orcaModule()
       const sources = readOrcaFile(
         input.name,
         new Uint8Array(await input.slice(0, 4 * 1024 * 1024 + 1).arrayBuffer()),
       )
       // Without the library a parent stays unresolved, and the review says so.
       const parents = sources.some((p) => p.inherits) ? await orcaLibrary().catch(() => undefined) : undefined
-      review(sources, 0, parents)
+      await review(sources, 0, parents)
     } catch (e) {
       failed(e)
     }
@@ -487,10 +493,10 @@ function PresetLibrary({ settings: s, update }: Props) {
 
   async function chooseOrca(preset: string) {
     try {
-      const parents = await orcaLibrary()
+      const parents = await (await orcaModule()).orcaLibrary()
       const values = parents.settingsFor(preset)
       if (!values) throw new Error('This preset is not in the library.')
-      review([{ name: preset, values, nozzles: parents.nozzlesFor(preset) }], 0, parents)
+      await review([{ name: preset, values, nozzles: parents.nozzlesFor(preset) }], 0, parents)
     } catch (e) {
       failed(e)
     }
@@ -606,7 +612,11 @@ function PresetLibrary({ settings: s, update }: Props) {
           }}
         />
       </div>
-      {mode === 'browse' && <OrcaBrowser settings={s} choose={(p) => void chooseOrca(p)} />}
+      {mode === 'browse' && (
+        <Suspense fallback={<p className="orca-empty">Loading the OrcaSlicer process library…</p>}>
+          <OrcaBrowser settings={s} choose={(p) => void chooseOrca(p)} />
+        </Suspense>
+      )}
       {!mode && library.length > 0 && (
         <>
           <div className="process-list">
@@ -690,12 +700,14 @@ function PresetLibrary({ settings: s, update }: Props) {
         </form>
       )}
       {mode === 'orca' && orca && (
-        <OrcaReport
-          report={orca.report}
-          sources={orca.sources}
-          index={orca.index}
-          pick={(i) => review(orca.sources, i, orca.parents)}
-        />
+        <Suspense>
+          <OrcaReport
+            report={orca.report}
+            sources={orca.sources}
+            index={orca.index}
+            pick={(i) => void review(orca.sources, i, orca.parents).catch(failed)}
+          />
+        </Suspense>
       )}
       {summary && mode !== 'delete' && (
         <div className="process-snapshot">
