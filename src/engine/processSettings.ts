@@ -76,14 +76,12 @@ export function expertDefaults(
   const lineWidth = +(s.nozzle * 1.05).toFixed(4)
   // Feature widths follow the general line width, as the kernel does when they are unset.
   const width = s.expert?.lineWidth ?? lineWidth
-  // Unset gap fill and first layer infill speeds follow the outer wall and first layer speeds in the kernel.
-  const firstSpeed = s.expert?.firstSpeed ?? Math.min(s.speed, 20)
   return {
     lineWidth,
     seam: 'Back',
     wallOrder: 'Inner first',
     infillAngle: 45,
-    firstSpeed,
+    firstSpeed: Math.min(s.speed, 20),
     bridgeSpeed: 25,
     zHop: 0.4,
     retractSpeed: 30,
@@ -111,8 +109,9 @@ export function expertDefaults(
     sparseSpeed: s.speed,
     solidSpeed: s.speed,
     supportSpeed: s.speed,
+    // Unset, these follow the outer wall and first layer speeds in the kernel.
     gapFillSpeed: s.expert?.outerWallSpeed ?? s.speed,
-    firstInfillSpeed: firstSpeed,
+    firstInfillSpeed: s.expert?.firstSpeed ?? Math.min(s.speed, 20),
     minTravel: 2,
     avoidCrossing: false,
     reduceInfillRetraction: false,
@@ -214,7 +213,7 @@ export function expertLimits(nozzle: number) {
     supportTopGap: { label: 'Top Z distance', min: 0, max: 2, unit: 'mm', step: 0.05, decimals: 2 },
     interfaceLayers: count('Top interface layers', 0, 10),
     supportXY: { label: 'Support/object XY distance', min: 0, max: 5, unit: 'mm', step: 0.05, decimals: 2 },
-    supportSpacing: { label: 'Base pattern spacing', min: 0.5, max: 10, unit: 'mm', step: 0.1, decimals: 1 },
+    supportSpacing: { label: 'Base pattern spacing', min: 0.2, max: 10, unit: 'mm', step: 0.1, decimals: 1 },
     interfaceSpacing: { label: 'Interface spacing', min: 0, max: 5, unit: 'mm', step: 0.05, decimals: 2 },
     treeDensity: count('Tree density', 5, 100, '%'),
     skirtHeight: count('Skirt height', 1, 20, 'layers'),
@@ -228,6 +227,18 @@ export function expertLimits(nozzle: number) {
     pressureAdvance: { label: 'Pressure advance', min: 0, max: 2, unit: '', step: 0.001, decimals: 3 },
   }
 }
+
+export const expertNames = {
+  seam: 'Seam position',
+  wallOrder: 'Wall order',
+  wallGenerator: 'Wall generator',
+  scarfSeam: 'Scarf seam',
+  thinWalls: 'Detect thin walls',
+  oneWallFirstLayer: 'One wall on first layer',
+  avoidCrossing: 'Avoid crossing walls',
+  reduceInfillRetraction: 'Reduce infill retraction',
+  buildPlateOnly: 'On build plate only',
+} as const
 
 const choices = { seam: seams, wallOrder: wallOrders, wallGenerator: wallGenerators } as const
 export const expertSwitches = [
