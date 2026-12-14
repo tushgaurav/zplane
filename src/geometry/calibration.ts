@@ -98,7 +98,9 @@ export function temperatureTower(api: ManifoldToplevel, font: Typeface, t: Tempe
     parts.push(body.subtract(window))
     body.delete()
     window.delete()
-    parts.push(label(api, font, String(value), 6, 0.8, -depth / 2, -width / 2 + 8.5, z + stepHeight / 2 + 0.4))
+    parts.push(
+      label(api, font, String(value), 6, 0.8, -depth / 2, -width / 2 + 8.5, z + stepHeight / 2 + 0.4),
+    )
   })
   const solid = union(api, parts)
   try {
