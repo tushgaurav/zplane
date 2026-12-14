@@ -366,7 +366,13 @@ export function BooleanTool(props: EditProps) {
   const [toolId, setToolId] = useState(others.at(-1)?.id ?? '')
   const tool = others.find((q) => q.id === toolId)
   const [op, setOp] = useState<BooleanOp>('Subtract')
-  const [base, setBase] = useState(0)
+  const top = placement(part).size[2]
+  // A tool shorter than the target would vanish inside its underside, so start it halfway into the top.
+  const rest = (q?: Part) => {
+    const height = q ? placement(q).size[2] : top
+    return height < top ? Number((top - height / 2).toFixed(2)) : 0
+  }
+  const [base, setBase] = useState(() => rest(tool))
   const [keep, setKeep] = useState(false)
   const overlapping = (q?: Part) => {
     if (!q) return false
@@ -375,7 +381,6 @@ export function BooleanTool(props: EditProps) {
     return Math.abs(part.x - q.x) < (w + tw) / 2 && Math.abs(part.y - q.y) < (d + td) / 2
   }
   const [center, setCenter] = useState(!overlapping(tool))
-  const top = placement(part).size[2]
   const toolHeight = tool ? placement(tool).size[2] : 0
   // Objects are immutable, so a new identity means the geometry or placement changed.
   const version = useMemo(partId, [part, tool])
@@ -443,8 +448,10 @@ export function BooleanTool(props: EditProps) {
               aria-label="Tool Object"
               value={tool.id}
               onChange={(e) => {
+                const next = others.find((q) => q.id === e.target.value)
                 setToolId(e.target.value)
-                setCenter(!overlapping(others.find((q) => q.id === e.target.value)))
+                setCenter(!overlapping(next))
+                setBase(rest(next))
               }}
             >
               {others.map((q) => (
