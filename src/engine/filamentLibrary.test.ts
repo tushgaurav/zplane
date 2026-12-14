@@ -114,6 +114,7 @@ test('saved filaments reject malformed and out-of-range input', () => {
     [{ ...good, extra: 1 }, /Zplane filament JSON/],
     [{ ...good, format: 'zplane.printer' }, /version 1 Zplane filament/],
     [{ ...good, version: 2 }, /version 1/],
+    [{ format: 'zplane.filament', version: 1, nozzleTemp: 999 }, /incomplete/],
     [{ ...good, material: '<script>' }, /material type/],
     [{ ...good, material: 'P'.repeat(25) }, /material type/],
     [{ ...good, nozzleTemp: 500 }, /Nozzle temperature/],

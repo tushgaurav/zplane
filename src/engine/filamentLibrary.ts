@@ -58,6 +58,8 @@ export function parseSavedFilament(value: unknown): SavedFilament {
   )
   if (f.format !== 'zplane.filament' || f.version !== 1)
     throw new Error('Choose a version 1 Zplane filament.')
+  if (['material', 'nozzleTemp', 'bedTemp', 'fan', 'price', 'filament'].some((k) => !Object.hasOwn(f, k)))
+    throw new Error('This filament file is incomplete.')
   const material = materialType(f.material)
   for (const key of Object.keys(temperatureLimits) as Top[])
     if (f[key] !== undefined || !optionalTop.includes(key)) checkTop(key, f[key])
