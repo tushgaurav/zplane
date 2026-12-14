@@ -3,6 +3,7 @@ import test from 'node:test'
 import { BoxGeometry, CylinderGeometry } from 'three'
 import { slice, type Settings, type SliceResult } from './index'
 import { runSlice } from './kernel'
+import type { MotionLimits } from './types'
 
 const profile: Settings = {
   bed: [220, 180, 250],
@@ -532,7 +533,7 @@ test('custom start and end G-code are expanded and still leave absolute XY and r
   // The default retraction comes from the user printer.
   assert.match(gcode, /^G1 E-1\.2000 /m)
   await assert.rejects(
-    runSlice(box(120, 90), { ...s, machine: { ...s.machine, end: 'M141 S[chamber_temperature]' } }),
+    runSlice(box(120, 90), { ...s, machine: { ...s.machine, end: 'M117 [plate_name]' } }),
     /End G-code line 1: unknown placeholder/,
   )
   await assert.rejects(runSlice(box(120, 90), { ...s, nozzle: 0.8, layerHeight: 0.4 }), /nozzle/)
@@ -658,4 +659,38 @@ test('a library filament prints its own temperatures and fan', async () => {
   assert.match(gcode.split('; LAYER 1 ')[1], /^M104 S255\b/m)
   assert.match(gcode, /^M106 S230\b/m)
   assert.match(gcode, /\| PETG \|/)
+})
+
+test('printer motion limits drive the time estimate and the Z feed', async () => {
+  const machine = (motion?: MotionLimits) => ({
+    definition: {
+      flavor: 'klipper' as const,
+      nozzles: [0.4],
+      retraction: 0.8,
+      maxNozzle: 300,
+      maxBed: 110,
+      motion,
+    },
+  })
+  const s: Settings = { ...profile, printer: 'Library Klipper', bed: [220, 220, 250], speed: 150 }
+  const part = box(100, 100, 0, 40, 8)
+  const plain = await runSlice(part, { ...s, machine: machine() })
+  const slow = await runSlice(part, {
+    ...s,
+    machine: machine({ accelPrint: 500, accelTravel: 500, accelXY: 500 }),
+  })
+  const fast = await runSlice(part, {
+    ...s,
+    machine: machine({ accelPrint: 10000, accelTravel: 10000, accelXY: 10000, speedXY: 500, speedZ: 12 }),
+  })
+  const capped = await runSlice(part, { ...s, machine: machine({ speedXY: 60 }) })
+  assert.ok(slow.seconds > plain.seconds * 1.1, `${slow.seconds} vs ${plain.seconds}`)
+  assert.ok(fast.seconds < plain.seconds, `${fast.seconds} vs ${plain.seconds}`)
+  assert.ok(capped.seconds > plain.seconds * 1.1, `${capped.seconds} vs ${plain.seconds}`)
+  // Only the estimate and Z feed change. The toolpath is the same.
+  assert.equal(fast.meters.toFixed(4), plain.meters.toFixed(4))
+  assert.match(plain.gcode, /^G1 Z[\d.]+ F300$/m)
+  assert.match(fast.gcode, /^G1 Z[\d.]+ F720$/m)
+  // Layer changes follow the limit. The fixed start block keeps its own lift.
+  assert.equal(fast.gcode.match(/^G1 Z[\d.]+ F300$/gm)?.length, 1)
 })

@@ -67,6 +67,27 @@ export interface MachineDefinition {
   retraction: number
   maxNozzle: number
   maxBed: number
+  /** Retraction speed in mm/s and Z-hop in mm, applied as expert overrides when the printer is chosen. */
+  retractSpeed?: number
+  zHop?: number
+  /** Firmware limits for the time estimate. Unset values keep the engine defaults. */
+  motion?: MotionLimits
+}
+
+/** Speeds in mm/s, accelerations in mm/s², jerk in mm/s. */
+export interface MotionLimits {
+  speedXY?: number
+  speedZ?: number
+  speedE?: number
+  accelXY?: number
+  accelZ?: number
+  accelE?: number
+  accelPrint?: number
+  accelTravel?: number
+  accelRetract?: number
+  jerkXY?: number
+  jerkZ?: number
+  jerkE?: number
 }
 
 export interface MachineSettings {

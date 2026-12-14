@@ -5,6 +5,7 @@ import {
   gcodeLimit,
   printerName,
   renderGcode,
+  sameMachine,
   startWarnings,
   validateDefinition,
   validateMachine,
@@ -96,7 +97,7 @@ test('unknown placeholders, expressions and stray braces are reported with line 
   const { errors } = renderGcode(
     [
       'G28',
-      'M141 S[chamber_temperature]',
+      'M117 [plate_name]',
       '{if bed_temperature > 60}M190 S70{endif}',
       'G1 X{first_layer_print_min[2]}',
       'M109 S{nozzle_temperature[3]}',
@@ -106,7 +107,7 @@ test('unknown placeholders, expressions and stray braces are reported with line 
     context,
   )
   assert.equal(errors.length, 7)
-  assert.match(errors[0], /^Line 2: unknown placeholder \[chamber_temperature\]/)
+  assert.match(errors[0], /^Line 2: unknown placeholder \[plate_name\]/)
   assert.match(errors[1], /^Line 3: unsupported expression/)
   assert.match(errors[3], /^Line 4: .*\[0\] for X/)
   assert.match(errors[4], /^Line 5: .*unsupported index/)
@@ -173,4 +174,71 @@ test('machine settings reject malformed, oversized and control-character input',
   // The nozzle must be one the user printer offers, and its temperature caps apply.
   assert.throws(() => validate({ ...settings, nozzle: 0.8 }), /nozzle/)
   assert.throws(() => validate({ ...settings, nozzleTemp: 290 }), /temperature/)
+})
+
+test('plain placeholders from vendor profiles expand for a single extruder', () => {
+  const { output, errors } = renderGcode(
+    [
+      'T[initial_no_support_extruder]',
+      'M109 S{nozzle_temperature[initial_no_support_extruder]}',
+      '; min_y = [first_layer_print_min_1] max_x = [first_layer_print_max_0]',
+      '; size {first_layer_print_size[0]},{first_layer_print_size[1]}',
+      'G1 X{print_bed_max[0]} Y{print_bed_size[1]} ; {print_bed_min[1]}',
+      'M141 S[chamber_temperature] ; [overall_chamber_temperature]',
+      '; Printer : [printer_preset]',
+    ].join('\n'),
+    { ...context, printer_preset: 'Shop <Voron>' },
+  )
+  assert.deepEqual(errors, [])
+  assert.deepEqual(output.split('\n'), [
+    'T0',
+    'M109 S215',
+    '; min_y = 80.123 max_x = 130',
+    '; size 40,39.877',
+    'G1 X235 Y225 ; 0',
+    'M141 S0 ; 0',
+    '; Printer : Shop Voron',
+  ])
+  assert.match(renderGcode('M104 S[temperature_1]', context).errors[0], /unsupported index/)
+  assert.match(
+    renderGcode('{first_layer_print_size[0]}', { ...context, first_layer_print_min: undefined }).errors[0],
+    /not available/,
+  )
+})
+
+test('optional retraction speed, Z-hop and motion limits are validated', () => {
+  const full: MachineDefinition = {
+    ...definition,
+    retractSpeed: 40,
+    zHop: 0.4,
+    motion: { speedXY: 500, speedZ: 12, accelPrint: 20000, accelTravel: 20000, jerkXY: 0, jerkE: 2.5 },
+  }
+  assert.deepEqual(validateDefinition(full), full)
+  for (const [patch, message] of [
+    [{ retractSpeed: 0 }, /Retraction speed/],
+    [{ retractSpeed: '40' }, /Retraction speed/],
+    [{ zHop: 6 }, /Z-hop/],
+    [{ zHop: NaN }, /Z-hop/],
+    [{ motion: [] }, /motion limits/],
+    [{ motion: null }, /motion limits/],
+    [{ motion: { accelPrint: 20 } }, /Print acceleration/],
+    [{ motion: { speedZ: Infinity } }, /Maximum Z speed/],
+    [{ motion: { speed: 100 } }, /motion limits/],
+    [{ motion: { jerkXY: -1 } }, /XY jerk/],
+    [{ extra: 1 }, /Invalid printer definition/],
+  ] as const)
+    assert.throws(() => validateDefinition({ ...definition, ...patch }), message, JSON.stringify(patch))
+  // Old definitions without the new fields stay valid and compare by their values.
+  assert.doesNotThrow(() => validateMachine(settings))
+  assert.ok(sameMachine({ definition }, { definition: { ...definition } }))
+  assert.ok(!sameMachine({ definition }, { definition: full }))
+  assert.ok(
+    !sameMachine(
+      { definition: full },
+      { definition: { ...full, motion: { ...full.motion, accelPrint: 5000 } } },
+    ),
+  )
+  assert.ok(
+    sameMachine({ definition: full }, { definition: { ...full, motion: { jerkE: 2.5, ...full.motion } } }),
+  )
 })

@@ -83,3 +83,23 @@ test('current settings describe a saved printer only when they carry machine set
   assert.deepEqual(fromSettings({ ...base, printer: ender.name, machine: ender.machine } as never), ender)
   assert.equal(fromSettings({ ...base, printer: ender.name, machine: undefined } as never), undefined)
 })
+
+test('library printers with motion limits round trip and reject bad limits', () => {
+  const store = memory()
+  const definition = {
+    ...voron.machine.definition!,
+    retractSpeed: 35,
+    zHop: 0.2,
+    motion: { accelPrint: 8000, accelTravel: 12000, speedZ: 15 },
+  }
+  const printer = { ...voron, machine: { ...voron.machine, definition } }
+  storePrinters(store, [printer], null)
+  assert.deepEqual(loadPrinters(store).printers, [printer])
+  const bad = {
+    ...printer,
+    machine: { ...printer.machine, definition: { ...definition, motion: { accel: 1 } } },
+  }
+  assert.throws(() => parseSavedPrinter(bad), /motion limits/)
+  store.setItem(printerStorageKey, JSON.stringify([bad]))
+  assert.throws(() => loadPrinters(store), /motion limits/)
+})
