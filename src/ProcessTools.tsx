@@ -148,7 +148,8 @@ const integers: Partial<Record<Key, true>> = {
   fullFanLayer: true,
 }
 const notes: Partial<Record<Field, string>> = {
-  spiral: 'One outer wall that rises continuously. No infill, top layers, floor, brim, skirt or supports.',
+  spiral:
+    'A solid floor, then one outer wall that rises continuously. No infill, top layers, supports or raft.',
   pressureAdvance: '0 keeps the printer’s own value.',
   minTravel: 'Shorter travel moves skip the retraction.',
 }
@@ -178,11 +179,8 @@ function ExpertDialog({ settings: s, update }: Props) {
         'innerLineWidth',
         'wallOrder',
         'oneWallFirstLayer',
-        'infillAngle',
-        'infillOverlap',
         'innerWallSpeed',
         'sparseSpeed',
-        'solidSpeed',
         'supportSpeed',
         'buildPlateOnly',
         'supportTopGap',
@@ -190,11 +188,7 @@ function ExpertDialog({ settings: s, update }: Props) {
         'supportXY',
         'supportSpacing',
         'treeDensity',
-        'skirt',
-        'skirtLoops',
-        'skirtDistance',
-        'skirtHeight',
-        'brimGap',
+        'raftLayers',
       ].includes(key)
     )
       return 'Not used in spiral vase mode.'

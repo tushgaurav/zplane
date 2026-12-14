@@ -260,30 +260,27 @@ function feeds(gcode: string) {
 const wide = { ...profile, bed: [220, 220, 250] as Settings['bed'] }
 const block = slab(110, 110, 0, 60, 60, 8)
 
-test('spiral vase mode prints one rising outer wall and the kernel drops infill, tops, brim and skirt', async () => {
+test('spiral vase mode prints one rising outer wall and ignores walls, infill, top layers and supports', async () => {
   const vase = cylinder()
   const normal = await runSlice(vase, profile)
   const spiral = await runSlice(vase, { ...profile, spiral: true })
-  // Walls, infill, top layers, brim and skirt are ignored by the kernel in vase mode.
   const extras = await runSlice(vase, {
     ...profile,
     spiral: true,
     walls: 4,
     infill: 60,
     topLayers: 6,
-    brim: true,
-    skirt: true,
     supports: true,
   })
   assert.equal(motion(extras), motion(spiral))
-  assert.deepEqual(roles(spiral), new Set([0, 1]))
+  // The floor is solid, everything above it is wall. See vase.test.ts for the floor, entry and rim.
+  assert.deepEqual(roles(spiral), new Set([0, 1, 4]))
   assert.ok(roles(normal).has(3) && roles(normal).has(4))
-  // The first layer is a single wall too: the kernel prints no solid floor in vase mode.
-  assert.equal(count(spiral, 4, 0), 0)
+  assert.ok(count(spiral, 4, 0) > 0 && count(spiral, 4, 50) === 0)
   // Z climbs during each layer instead of stepping between them.
   const layer = spiral.gcode.split('; LAYER 50 ')[1].split('; LAYER 51 ')[0]
   assert.ok(new Set(layer.match(/^G1 X\S+ Y\S+ Z(\S+)/gm)).size > 20)
-  assert.ok(spiral.seconds < normal.seconds / 4 && spiral.grams < normal.grams / 3)
+  assert.ok(spiral.seconds < normal.seconds / 3 && spiral.grams < normal.grams / 2)
   assert.equal(spiral.layers.length, normal.layers.length)
 })
 

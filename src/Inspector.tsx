@@ -154,10 +154,11 @@ export function Inspector({
           {toggle('spiral', 'Spiral vase', Cylinder)}
           {s.spiral && (
             <p className="vase-note">
-              Prints one outer wall that rises continuously. Wall loops, infill, top layers, brim, skirt and
-              supports are ignored, and the base is left open.
+              Prints the bottom layers as a solid floor, then one outer wall that rises continuously. Wall
+              loops, infill, top layers and supports are ignored.
             </p>
           )}
+          {s.spiral && !advanced && num('bottomLayers', 'Bottom layers', Layers, 0, 50, '', 1, 0, true)}
           {advanced && (
             <>
               {num('topLayers', 'Top layers', GalleryVerticalEnd, 0, 50, '', 1, 0, true)}

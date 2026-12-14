@@ -3,6 +3,7 @@ import { filamentDiameter, properties } from './materials'
 import { printerOf } from '../printers'
 import { expandGcode, type GcodeContext } from './machine'
 import { validate } from './validate'
+import { finishVase } from './vase'
 import { createSlicer, type SliceLayer } from 'three-slicer'
 import type { Layer, Settings, SliceResult } from './types'
 
@@ -115,7 +116,8 @@ function parameters(s: Settings, maxZ: number) {
     skirt_loops: s.skirt ? expert.skirtLoops : 0,
     skirt_distance: expert.skirtDistance,
     skirt_height: expert.skirtHeight,
-    raft_layers: expert.raftLayers,
+    // Vase mode has no raft: the floor comes from a second pass that would not match it.
+    raft_layers: s.spiral ? 0 : expert.raftLayers,
     enable_support: s.supports,
     support_style: s.supportStyle === 'organic' ? 'tree' : s.supportStyle === 'tree' ? 'tree_lite' : 'grid',
     support_threshold_angle: s.supportAngle ?? auto.supportAngle,
@@ -293,19 +295,28 @@ export async function runSlice(
   const slicer = await createSlicer()
   const layers: Layer[] = [],
     chunks: string[] = []
+  // Vase mode needs the toolpath text for its floor and estimates even when no file is written.
+  const keepCode = exportCode || !!settings.spiral
+  // The kernel uses XY travel feed even for vertical moves. Set a
+  // separate 5 mm/s ceiling on pure Z moves for lead-screw machines.
+  const code = (layer: SliceLayer) => layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F300')
+  const params = parameters(settings, maxZ)
   let lastProgress = 0,
-    totalSegments = 0
+    totalSegments = 0,
+    passes = settings.spiral ? 2 : 1,
+    pass = 0
+  const onProgress = (done: number, total: number) => {
+    const percent = Math.floor(5 + (92 * (pass + done / total)) / passes)
+    if (percent > lastProgress) report((lastProgress = percent) / 100)
+  }
+  const outside =
+    'Toolpaths exceed the build volume. Move the part inward, reduce its size or disable the brim.'
   try {
-    const result = slicer.slice(stl, parameters(settings, maxZ), {
-      onProgress(done, total) {
-        const percent = Math.floor(5 + (92 * done) / total)
-        if (percent > lastProgress) report((lastProgress = percent) / 100)
-      },
+    const result = slicer.slice(stl, params, {
+      onProgress,
       onLayer(layer) {
         // The final callback contains the footer only.
-        // The kernel uses XY travel feed even for vertical moves. Set a
-        // separate 5 mm/s ceiling on pure Z moves for lead-screw machines.
-        if (exportCode) chunks.push(layer.gcode.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F300'))
+        if (keepCode) chunks.push(code(layer))
         if (layer.idx < 0 || !layer.paths.length) return
         totalSegments += layer.paths.length / 8
         if (totalSegments > 5_000_000)
@@ -315,17 +326,61 @@ export async function runSlice(
     })
     if (result.error) throw new Error(result.error)
     const { stats } = result
-    if (stats.over_bed || stats.over_bed_model) {
-      throw new Error(
-        'Toolpaths exceed the build volume. Move the part inward, reduce its size or disable the brim.',
-      )
-    }
+    if (stats.over_bed || stats.over_bed_model) throw new Error(outside)
     if (!totalSegments || !(stats.filament_mm > 0) || !(stats.time_estimate > 0)) {
       throw new Error('No printable layers found. Check the mesh and layer height.')
     }
-    const meters = stats.filament_mm / 1000
+    let filament = stats.filament_mm,
+      time = stats.time_estimate
+    if (settings.spiral) {
+      // The kernel's spiral starts on the bare bed. Print the floor as the first
+      // layers of a regular one-wall pass, which also brings the skirt and brim.
+      const floor: string[] = [],
+        floorLayers: Layer[] = []
+      const count = Math.min(params.bottom_shell_layers, stats.model_layers)
+      let floorTime = 0
+      pass = 1
+      if (count > 0) {
+        const base = slicer.slice(
+          stl,
+          {
+            ...params,
+            spiral_mode: false,
+            wall_loops: 1,
+            infill_density: 0,
+            top_shell_layers: 0,
+            enable_support: false,
+            ironing_type: 'none',
+          },
+          {
+            onProgress,
+            onLayer(layer) {
+              if (layer.idx < 0 || layer.idx >= count || !layer.paths.length) return
+              floor.push(code(layer))
+              if (!estimatesOnly) floorLayers.push(preview(layer, settings.bed))
+            },
+          },
+        )
+        if (base.error) throw new Error(base.error)
+        if (base.stats.over_bed || base.stats.over_bed_model) throw new Error(outside)
+        for (let i = 0; i < count; i++) floorTime += base.stats.layer_times[i] ?? 0
+      }
+      const vase = finishVase(chunks, floor, {
+        height: settings.layerHeight,
+        retract: params.retract_length,
+        retractFeed: params.retract_speed * 60,
+        travelFeed: params.travel_speed * 60,
+        zFeed: 300,
+        hop: params.z_hop,
+      })
+      chunks.splice(0, chunks.length, ...vase.chunks)
+      layers.splice(0, floorLayers.length, ...floorLayers)
+      filament = vase.filament
+      time = floorTime + stats.time_estimate * vase.share
+    }
+    const meters = filament / 1000
     const grams = meters * Math.PI * (filamentDiameter / 2) ** 2 * properties(settings.material).density
-    const seconds = Math.round(stats.time_estimate)
+    const seconds = Math.round(time)
     const gcode = exportCode ? preparePrint(chunks, settings, layers, seconds, meters) : ''
     report(1)
     return {
