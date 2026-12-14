@@ -392,7 +392,7 @@ const width =
     if (n === undefined) return
     if (n <= 0) {
       delete (d.expert as Record<string, unknown>)[field.slice(7)]
-      d.fields.set(field, { key, note: 'Automatic' })
+      d.fields.set(field, { key })
     } else setNumber(d, field, key, n)
   }
 const choice =
@@ -465,7 +465,7 @@ const rules: Record<string, Rule> = {
     if (n === undefined) return
     if (n <= 0) {
       delete d.expert.lineWidth
-      d.fields.set('expert.lineWidth', { key, note: 'Automatic' })
+      d.fields.set('expert.lineWidth', { key, note: 'Automatic line width: Zplane uses 105% of the nozzle.' })
     } else setNumber(d, 'expert.lineWidth', key, n)
   },
   initial_layer_line_width: width('expert.firstLineWidth'),
