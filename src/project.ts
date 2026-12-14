@@ -2,6 +2,7 @@ import { Box3, BufferGeometry, Euler, Matrix3, Matrix4, Quaternion, Vector3 } fr
 import { printers } from './printers'
 import { samples, type Sample } from './models'
 import type { Settings } from './engine'
+import type { LayerAction } from './engine/layerActions'
 
 export { printers }
 
@@ -17,11 +18,13 @@ export type Part = {
   scale: XYZ
   hidden?: boolean
 }
-export type Plate = { id: string; name?: string; parts: Part[] }
+export type Plate = { id: string; name?: string; parts: Part[]; actions?: LayerAction[] }
 export type Project = {
   name: string
   /** Objects on the active plate. */
   parts: Part[]
+  /** Layer actions of the active plate, live like `parts`. */
+  actions?: LayerAction[]
   settings: Settings
   color: string
   price: number

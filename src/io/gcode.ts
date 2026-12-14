@@ -9,6 +9,8 @@ export type GcodeView = SliceResult & {
   outside: boolean
   /** Height between the lowest and highest extrusion in mm. */
   rise: number
+  /** Pauses, filament changes and other layer actions found in the file, by 1-based layer. */
+  actions?: { layer: number; label: string }[]
 }
 
 const slicers =
@@ -18,6 +20,13 @@ const layerMark = /^;\s*(?:LAYER:\s*-?\d+|LAYER_CHANGE|CHANGE_LAYER|BEGIN_LAYER|
 const tag = /^;\s*(TYPE|FEATURE|WIDTH|LINE_WIDTH|HEIGHT|LAYER_HEIGHT|TIME)\s*:\s*(.+)/i
 const estimate = /(?:estimated printing time \(normal mode\)|total estimated time)\s*[:=]\s*([^;]+)/i
 const weight = /^;\s*(?:total )?filament (?:used|weight) \[g\]\s*[:=]\s*(.+)/i
+// Zplane's own action comments, then the OrcaSlicer and PrusaSlicer tags.
+const actionTag = /^;\s*(?:ZPLANE_ACTION:(.{1,80})|(PAUSE_PRINT|COLOR_CHANGE|CUSTOM_GCODE)\b)/
+const actionLabels: Record<string, string> = {
+  PAUSE_PRINT: 'Pause',
+  COLOR_CHANGE: 'Filament',
+  CUSTOM_GCODE: 'G-code',
+}
 
 function roleFor(name: string) {
   if (/support/i.test(name)) return 5
@@ -80,6 +89,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     outside = false,
     low = Infinity,
     high = -Infinity
+  const actions: { layer: number; label: string }[] = []
   // Start-up purge lines come before the first layer or feature marker. Skip them
   // so they are not drawn as a wall, counted as a layer or framed as the footprint.
   let started = !marked && !typed,
@@ -167,7 +177,12 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
           if (!marked && !/custom/i.test(match[2])) started = true
         }
       } else if (layerMark.test(raw)) started = pending = true
-      else if (raw.includes('time')) reported = clock(estimate.exec(raw)?.[1] ?? '') || reported
+      else if (actionTag.test(raw) && actions.length < 10000) {
+        // Actions sit between a layer marker and that layer's first extrusion.
+        const [, own, other] = actionTag.exec(raw)!
+        const layer = layers.length + (level === undefined ? 1 : pending ? 2 : 1)
+        actions.push({ layer, label: own?.trim() ?? actionLabels[other] })
+      } else if (raw.includes('time')) reported = clock(estimate.exec(raw)?.[1] ?? '') || reported
       else if (raw.includes('[g]'))
         grams ||= (weight.exec(raw)?.[1] ?? '').split(',').reduce((sum, n) => sum + (Number(n) || 0), 0)
       continue
@@ -268,5 +283,6 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     seconds: timed ? reported : Math.round(elapsed),
     layers,
     warnings: [...warnings],
+    ...(actions.length && { actions: actions.filter((a) => a.layer <= layers.length) }),
   }
 }

@@ -219,6 +219,8 @@ export function PrinterDialog({
     motion: c.machine?.definition?.motion,
     start: c.machine?.start,
     end: c.machine?.end,
+    pause: c.machine?.pause,
+    filament: c.machine?.filament,
   })
 
   return (

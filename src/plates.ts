@@ -25,9 +25,13 @@ export function activeIndex(p: Project) {
 
 /** Every plate in order. The active one always carries the project's live parts. */
 export function platesOf(p: Project): Plate[] {
-  if (!p.plates?.length) return [{ id: 'plate', parts: p.parts }]
+  if (!p.plates?.length) return [{ id: 'plate', parts: p.parts, ...(p.actions && { actions: p.actions }) }]
   const active = activeIndex(p)
-  return p.plates.map((q, i) => (i === active && q.parts !== p.parts ? { ...q, parts: p.parts } : q))
+  return p.plates.map((q, i) =>
+    i === active && (q.parts !== p.parts || q.actions !== p.actions)
+      ? { ...q, parts: p.parts, actions: p.actions }
+      : q,
+  )
 }
 
 export const plateName = (plate: Plate | undefined, i: number) => plate?.name || 'Plate ' + (i + 1)
@@ -40,6 +44,7 @@ export function withPlates(p: Project, list: Plate[], active: number): Project {
   return {
     ...p,
     parts: list[index].parts,
+    actions: list[index].actions,
     plates: many ? list.map((q) => (q.id === 'plate' ? { ...q, id: partId() } : q)) : undefined,
     active: many ? index : undefined,
   }
@@ -55,7 +60,7 @@ export function addPlate(p: Project, parts: Part[] = []): Project {
 
 export function removePlate(p: Project, i: number): Project {
   const list = platesOf(p)
-  if (list.length < 2) return withPlates(p, [{ ...list[0], parts: [] }], 0)
+  if (list.length < 2) return withPlates(p, [{ ...list[0], parts: [], actions: undefined }], 0)
   const rest = list.filter((_, k) => k !== i)
   const active = activeIndex(p)
   return withPlates(p, rest, i < active ? active - 1 : active)
@@ -70,6 +75,7 @@ export function duplicatePlate(p: Project, i: number): Project {
     id: partId(),
     name: list[i].name && (list[i].name + ' copy').slice(0, 60),
     parts: list[i].parts.map((q) => ({ ...q, id: partId() })),
+    actions: list[i].actions?.map((a) => ({ ...a, id: partId() })),
   }
   return withPlates(p, [...list.slice(0, i + 1), copy, ...list.slice(i + 1)], i + 1)
 }

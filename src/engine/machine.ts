@@ -343,9 +343,19 @@ export function validateDefinition(value: unknown): MachineDefinition {
 
 export function validateMachine(s: Pick<Settings, 'printer' | 'machine'>) {
   if (s.machine === undefined) return
-  const m = plainObject(s.machine, ['definition', 'start', 'end'], 'Invalid printer settings.')
+  const m = plainObject(
+    s.machine,
+    ['definition', 'start', 'end', 'pause', 'filament'],
+    'Invalid printer settings.',
+  )
   if (m.start !== undefined) gcodeText(m.start, 'Start G-code')
   if (m.end !== undefined) gcodeText(m.end, 'End G-code')
+  for (const [key, label] of [
+    ['pause', 'Pause G-code'],
+    ['filament', 'Filament change G-code'],
+  ] as const)
+    if (m[key] !== undefined && (gcodeText(m[key], label).length > 4096 || /[{}]/.test(m[key] as string)))
+      throw new Error(`${label} must be shorter than 4 KB, without placeholders.`)
   const builtIn = printerFor(s.printer)
   if (builtIn) {
     if (m.definition !== undefined || builtIn.output === '3mf')
@@ -363,6 +373,8 @@ export function cleanMachine(m: MachineSettings | undefined): MachineSettings | 
   if (m.definition) next.definition = m.definition
   if (m.start !== undefined) next.start = m.start
   if (m.end !== undefined) next.end = m.end
+  if (m.pause !== undefined) next.pause = m.pause
+  if (m.filament !== undefined) next.filament = m.filament
   return Object.keys(next).length ? next : undefined
 }
 
@@ -384,5 +396,7 @@ function canonical(m?: MachineSettings) {
     ],
     m?.start ?? null,
     m?.end ?? null,
+    m?.pause ?? null,
+    m?.filament ?? null,
   ]
 }

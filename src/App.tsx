@@ -48,6 +48,8 @@ import {
   X,
   ZoomIn,
   Focus,
+  FlaskConical,
+  MapPinPlus,
   Pause,
   Play,
   ScanLine,
@@ -108,6 +110,23 @@ import { MenuItem, IconButton, Dialog, Row } from './controls'
 import { Inspector, PreviewInfo } from './Inspector'
 import { ThemePicker, useTheme } from './ThemePicker'
 import { Transform, Compare, tools } from './Tools'
+import {
+  AddLayerAction,
+  LayerActionList,
+  LayerTrack,
+  actionMarks,
+  actionsBlocked,
+  newAction,
+} from './LayerActions'
+import { Calibration } from './Calibration'
+import {
+  filamentColors,
+  maxActions,
+  sortActions,
+  type ActionKind,
+  type LayerAction,
+} from './engine/layerActions'
+import type { MachineSettings } from './engine/types'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -181,6 +200,9 @@ function App() {
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && (external ?? result)
+  // Filament color per layer, shown only once a plate has a filament change.
+  const colorsByLayer = show && !external ? filamentColors(p.actions, show.layers, p.color) : undefined
+  const band = colorsByLayer?.some((c) => c !== p.color) ? colorsByLayer : undefined
   const output = printerOf(s)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
@@ -217,10 +239,10 @@ function App() {
       list.filter((x) => x.settings === next.settings && kept.some((q) => q.parts === x.parts)),
     )
   }
-  const change = (patch: Partial<Project>, id?: string) => {
+  const change = (patch: Partial<Project>, id?: string, keepSlice = false) => {
     const prev = lastProject.current
     const next = { ...prev, ...patch }
-    if (patch.parts || patch.settings || 'plates' in patch) resetSlice(next)
+    if (!keepSlice && (patch.parts || patch.settings || 'plates' in patch)) resetSlice(next)
     setPast((a) => [...a.slice(-39), prev])
     setFuture([])
     setProject(next)
@@ -235,9 +257,19 @@ function App() {
     if (!next) return
     // Show the plate this step changes, wherever the view was left.
     const before = platesOf(p)
-    const changed = platesOf(next).findIndex((q) => !before.some((b) => b.parts === q.parts))
+    const changed = platesOf(next).findIndex(
+      (q) => !before.some((b) => b.parts === q.parts && b.actions === q.actions),
+    )
     if (changed >= 0) next = switchPlate(next, changed)
-    resetSlice(next)
+    // Layer actions never need a new slice, so stepping through them keeps the preview.
+    const after = platesOf(next)
+    if (
+      next.settings !== p.settings ||
+      after.length !== before.length ||
+      after.some((q, i) => q.parts !== before[i].parts) ||
+      activeIndex(next) !== plate
+    )
+      resetSlice(next)
     setPopup('')
     setTool('select')
     setPast(forward ? [...past, p] : past.slice(0, -1))
@@ -248,7 +280,7 @@ function App() {
   }
   const home = () => view.current?.view('home')
   const replace = (next: Project) => {
-    change({ plates: undefined, active: undefined, ...next }, next.parts[0]?.id)
+    change({ plates: undefined, active: undefined, actions: undefined, ...next }, next.parts[0]?.id)
     setTool('select')
     close()
     setSheet(false)
@@ -346,6 +378,38 @@ function App() {
   // Every G-code file leaves through exportGcode, for one plate or all of them.
   const plateGcode = (i: number) =>
     exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })
+  // Layer actions belong to the active plate and apply at export, so editing them keeps the slice.
+  const editActions = (list: LayerAction[]) =>
+    change({ actions: list.length ? sortActions(list) : undefined })
+  const addAction = (kind: ActionKind) => {
+    if (!result) return
+    const list = p.actions ?? []
+    if (list.length >= maxActions) return setToast(`A plate can hold up to ${maxActions} layer actions.`)
+    const current = filamentColors(list, result.layers, p.color)[layer - 1] ?? p.color
+    editActions([...list, newAction(kind, layer - 1, result.layers, s, current)])
+    setSheet(true)
+  }
+  const setMachine = (machine?: MachineSettings) => {
+    const settings = { ...s, machine }
+    if (!machine) delete settings.machine
+    setSlices((list) => list.map((x) => (x.settings === s ? { ...x, settings } : x)))
+    change({ settings }, undefined, true)
+  }
+  // A calibration job goes on a new plate, or on the only plate while it is empty.
+  const addCalibration = (part: Part, actions: LayerAction[]) => {
+    try {
+      const empty = plates.length === 1 && !p.parts.length
+      const next = empty ? { ...p, parts: [part] } : addPlate(p, [part])
+      change({ ...layout(next), actions: sortActions(actions) }, part.id)
+      setTool('select')
+      close()
+      home()
+      const at = activeIndex(next)
+      setToast(`${part.name} is on ${plateName(platesOf(next)[at], at)}. Slice it to see the steps.`)
+    } catch (e) {
+      fail(e)
+    }
+  }
   const save = async (ext: string) => {
     close()
     try {
@@ -476,6 +540,8 @@ function App() {
     setTool('select')
     setSheet(false)
     if (result) {
+      // The layer may come from a taller plate viewed before.
+      setLayer((n) => Math.min(n, result.layers.length))
       setPreview(true)
       return
     }
@@ -675,8 +741,10 @@ function App() {
       if (!(e.target as Element).closest('[data-menu]')) setPopup('')
     }
     const onKey = (e: KeyboardEvent) => {
+      // The layer slider keeps its own arrow keys, but A still adds an action from it.
+      const field = (e.target as Element).matches('input,textarea,select')
       if (
-        (e.target as Element).matches('input,textarea,select') ||
+        (field && !((e.target as Element).matches('[type=range]') && e.key.toLowerCase() === 'a')) ||
         dialog ||
         document.querySelector('dialog[open]')
       )
@@ -715,6 +783,7 @@ function App() {
           e.preventDefault()
           setLayer((n) => Math.max(1, Math.min(show.layers.length, n + (k === 'arrowup' ? 1 : -1))))
         }
+        if (k === 'a' && !external && !e.altKey && !e.repeat) menu('layer-actions')
         return
       }
       if (k === 'delete' || k === 'backspace') {
@@ -783,7 +852,14 @@ function App() {
                 icon={FilePlus2}
                 label="New Project"
                 onClick={() =>
-                  replace({ ...p, name: 'Untitled', parts: [], plates: undefined, active: undefined })
+                  replace({
+                    ...p,
+                    name: 'Untitled',
+                    parts: [],
+                    plates: undefined,
+                    active: undefined,
+                    actions: undefined,
+                  })
                 }
               />
               <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
@@ -795,6 +871,7 @@ function App() {
                 onClick={() => modal('Project Library')}
               />
               <MenuItem icon={Shapes} label="Sample Library" onClick={() => modal('Sample Library')} />
+              <MenuItem icon={FlaskConical} label="Calibration" onClick={() => modal('Calibration')} />
               <hr />
               <MenuItem icon={Pencil} label="Rename Project" onClick={() => modal('Rename Project')} />
               <MenuItem
@@ -1064,19 +1141,40 @@ function App() {
                 onClick={togglePlay}
               />
               <strong>
+                {band && (
+                  <i
+                    className="layer-swatch"
+                    style={{ background: band[layer - 1] }}
+                    title={'Filament at this layer: ' + band[layer - 1]}
+                  />
+                )}
                 Layer {layer} <small>/ {show.layers.length}</small>
               </strong>
-              <input
-                type="range"
-                aria-label="Layer"
-                min={1}
-                max={show.layers.length}
-                value={layer}
-                onChange={(e) => {
+              <LayerTrack
+                count={show.layers.length}
+                marks={
+                  external
+                    ? (external.actions ?? []).map((a) => ({ index: a.layer - 1, label: a.label }))
+                    : actionMarks(p.actions, show.layers)
+                }
+                band={band}
+                jump={(n) => {
                   setPlaying(false)
-                  setLayer(+e.target.value)
+                  setLayer(n)
                 }}
-              />
+              >
+                <input
+                  type="range"
+                  aria-label="Layer"
+                  min={1}
+                  max={show.layers.length}
+                  value={layer}
+                  onChange={(e) => {
+                    setPlaying(false)
+                    setLayer(+e.target.value)
+                  }}
+                />
+              </LayerTrack>
               <small>{show.layers[layer - 1]?.z} mm</small>
               <IconButton
                 label="Isolate Layer"
@@ -1085,6 +1183,14 @@ function App() {
                 active={solo}
                 onClick={() => setSolo(!solo)}
               />
+              {!external && (
+                <AddLayerAction
+                  open={popup === 'layer-actions'}
+                  toggle={() => menu('layer-actions')}
+                  blocked={actionsBlocked(s)}
+                  add={addAction}
+                />
+              )}
             </div>
           )}
           <div className="view-tools" data-menu>
@@ -1218,6 +1324,25 @@ function App() {
             ) : (
               <Inspector project={p} change={change} compare={compare} />
             )}
+            {show && !external && (
+              <LayerActionList
+                actions={p.actions}
+                layers={result?.layers}
+                layer={layer}
+                settings={s}
+                color={p.color}
+                change={editActions}
+                jump={(n) => {
+                  setPlaying(false)
+                  setLayer(n)
+                }}
+                setMachine={setMachine}
+                applyAdvance={(value) => {
+                  change({ settings: { ...s, expert: { ...s.expert, pressureAdvance: Math.min(2, value) } } })
+                  setToast(`Pressure advance is now ${Math.min(2, value)}. Slice again to use it.`)
+                }}
+              />
+            )}
           </div>
           <div className="slice-action">
             <button
@@ -1233,6 +1358,18 @@ function App() {
         </aside>
         {sheet && <button className="scrim" aria-label="Hide Settings" onClick={() => setSheet(false)} />}
       </main>
+      {dialog === 'Calibration' && (
+        <Calibration
+          project={p}
+          close={close}
+          create={addCalibration}
+          apply={(settings, message) => {
+            change({ settings })
+            close()
+            setToast(message + ' Slice again to use it.')
+          }}
+        />
+      )}
       {dialog === 'Project Library' && (
         <Library
           project={p}
@@ -1399,6 +1536,7 @@ function App() {
               [Scissors, 'Cut', 'C'],
               [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
               [LayoutGrid, 'Auto Arrange', 'A'],
+              [MapPinPlus, 'Add Layer Action in Preview', 'A'],
               [Keyboard, 'Slice or Export', key + 'Enter'],
             ] as const
           ).map(([Icon, label, hint]) => (

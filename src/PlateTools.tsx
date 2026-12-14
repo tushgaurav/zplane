@@ -179,6 +179,10 @@ export function PlateList({
   }))
   const done = rows.filter((r) => r.result)
   const pending = rows.filter((r) => !r.result && r.state !== 'empty')
+  // Layer actions are written at export, which needs a slice of their plate.
+  const unsliced = pending
+    .filter((r) => r.plate.actions?.length)
+    .map((r) => plateName(r.plate, list.indexOf(r.plate)))
   const total = done.reduce(
     (sum, { result }) => ({ seconds: sum.seconds + result!.seconds, grams: sum.grams + result!.grams }),
     { seconds: 0, grams: 0 },
@@ -222,6 +226,13 @@ export function PlateList({
         Every plate prints with the same printer, filament and print settings. Each one is sliced and exported
         as its own file.
       </p>
+      {!model && unsliced.length > 0 && (
+        <p className="caution">
+          {unsliced.join(', ')} {unsliced.length === 1 ? 'has' : 'have'} layer actions but{' '}
+          {unsliced.length === 1 ? 'is' : 'are'} not sliced, so the export would leave{' '}
+          {unsliced.length === 1 ? 'it' : 'them'} out. Slice all plates first.
+        </p>
+      )}
       <div className="plate-actions">
         <button className="secondary" disabled={!pending.length} onClick={sliceAll}>
           <Layers />
