@@ -147,7 +147,7 @@ export function Inspector({
             <Select
               label="Infill pattern"
               value={s.pattern[0].toUpperCase() + s.pattern.slice(1)}
-              options={['Grid', 'Gyroid', 'Cubic', 'Rectilinear', 'Honeycomb', 'Triangles']}
+              options={['Grid', 'Gyroid', 'Cubic', 'Rectilinear', 'Honeycomb', 'Triangles', 'Crosshatch']}
               onChange={(v) => update({ pattern: v.toLowerCase() as Settings['pattern'] })}
             />
           </Row>

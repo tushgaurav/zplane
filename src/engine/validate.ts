@@ -48,7 +48,9 @@ export function validate(s: Settings) {
   check('Retraction (mm)', s.retraction ?? 0.8, 0, 15)
   check('Support angle (°)', s.supportAngle ?? 45, 0, 90)
   check('Brim width (mm)', s.brimWidth ?? 5, 0, 40)
-  if (!['rectilinear', 'grid', 'triangles', 'gyroid', 'cubic', 'honeycomb'].includes(s.pattern)) {
+  if (
+    !['rectilinear', 'grid', 'triangles', 'gyroid', 'cubic', 'honeycomb', 'crosshatch'].includes(s.pattern)
+  ) {
     throw new Error('Choose an available infill pattern.')
   }
 }

@@ -7,7 +7,7 @@ export interface Settings {
   layerHeight: number
   walls: number
   infill: number
-  pattern: 'grid' | 'gyroid' | 'cubic' | 'rectilinear' | 'honeycomb' | 'triangles'
+  pattern: 'grid' | 'gyroid' | 'cubic' | 'rectilinear' | 'honeycomb' | 'triangles' | 'crosshatch'
   supports: boolean
   brim: boolean
   speed: number
