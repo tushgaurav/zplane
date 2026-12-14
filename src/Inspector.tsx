@@ -25,6 +25,8 @@ import { automatic } from './engine/processSettings'
 import { printerOf } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
 import { PrinterDialog } from './PrinterDialog'
+import { FilamentDialog } from './FilamentDialog'
+import { filamentOf, flexible } from './engine/materials'
 import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
 import { colors, materials, presets, duration, fmt, type Project } from './project'
 import type { Settings, SliceResult } from './engine'
@@ -35,7 +37,7 @@ export function applyPreset(s: Settings, i: number): Settings {
   return {
     ...s,
     layerHeight: +(s.nozzle * factor).toFixed(2),
-    speed: s.material === 'TPU' ? Math.min(speed, 25) : speed,
+    speed: flexible(s.material) ? Math.min(speed, 25) : speed,
     walls,
     infill,
   }
@@ -100,9 +102,9 @@ export function Inspector({
         <button className="equipment-btn" onClick={() => setModal('Filament')}>
           <Spool color={p.color} />
           <span>
-            <strong>Generic {s.material}</strong>
+            <strong>{filamentOf(s).name}</strong>
             <small>
-              1.75 mm <b>·</b> {s.nozzleTemp} °C
+              {filamentOf(s).diameter} mm <b>·</b> {s.nozzleTemp} °C
             </small>
           </span>
           <span className="swatch" style={{ background: p.color }} />
@@ -219,119 +221,6 @@ export function Inspector({
     </>
   )
 }
-function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) => void }) {
-  const profile = printerOf(p.settings)!
-  const [s, set] = useState(p.settings),
-    [color, setColor] = useState(p.color),
-    [price, setPrice] = useState(p.price)
-  return (
-    <>
-      <div className="material-choices">
-        {materials.map((m) => (
-          <button
-            key={m.name}
-            aria-pressed={m.name === s.material}
-            onClick={() => {
-              set({
-                ...s,
-                material: m.name,
-                nozzleTemp: m.nozzleTemp,
-                bedTemp: Math.min(m.bedTemp, profile.maxBed),
-                firstNozzleTemp: undefined,
-                firstBedTemp: undefined,
-                fan: m.fan,
-                speed: m.name === 'TPU' ? 25 : s.material === 'TPU' ? 50 : s.speed,
-              })
-              setPrice(m.price)
-            }}
-          >
-            {m.name}
-          </button>
-        ))}
-      </div>
-      <h4>Filament color</h4>
-      <div className="palette">
-        {colors.map((c) => (
-          <button
-            key={c}
-            aria-label={'Choose ' + c}
-            className="swatch"
-            style={{ background: c }}
-            aria-pressed={c === color}
-            onClick={() => setColor(c)}
-          >
-            {c === color && <Check />}
-          </button>
-        ))}
-        <label className="custom-color">
-          <input
-            aria-label="Custom color"
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-          />
-        </label>
-      </div>
-      <Row label="Nozzle temperature" icon={Thermometer}>
-        <Num
-          label="Nozzle temperature"
-          value={s.nozzleTemp}
-          min={150}
-          max={profile.maxNozzle}
-          unit="°C"
-          onChange={(nozzleTemp) => set({ ...s, nozzleTemp })}
-        />
-      </Row>
-      <Row label="Bed temperature" icon={Thermometer}>
-        <Num
-          label="Bed temperature"
-          value={s.bedTemp}
-          max={profile.maxBed}
-          unit="°C"
-          onChange={(bedTemp) => set({ ...s, bedTemp })}
-        />
-      </Row>
-      <Row label="First layer nozzle" icon={Thermometer}>
-        <Num
-          label="First layer nozzle"
-          value={s.firstNozzleTemp ?? s.nozzleTemp}
-          min={150}
-          max={profile.maxNozzle}
-          unit="°C"
-          onChange={(t) => set({ ...s, firstNozzleTemp: t === s.nozzleTemp ? undefined : t })}
-        />
-      </Row>
-      <Row label="First layer bed" icon={Thermometer}>
-        <Num
-          label="First layer bed"
-          value={s.firstBedTemp ?? s.bedTemp}
-          max={profile.maxBed}
-          unit="°C"
-          onChange={(t) => set({ ...s, firstBedTemp: t === s.bedTemp ? undefined : t })}
-        />
-      </Row>
-      <Row label="Cost per kilogram" icon={Coins}>
-        <Num
-          label="Cost per kilogram"
-          value={price}
-          unit="USD"
-          decimals={2}
-          step={0.5}
-          max={10000}
-          onChange={setPrice}
-        />
-      </Row>
-      <p>
-        Check your printer and filament limits. Zplane accepts up to {profile.maxNozzle} °C at the nozzle and{' '}
-        {profile.maxBed} °C on the bed.
-      </p>
-      <button className="primary" onClick={() => done({ color, price, settings: s })}>
-        Apply Filament
-      </button>
-    </>
-  )
-}
-
 export function PreviewInfo({
   result: r,
   p,
@@ -373,7 +262,7 @@ export function PreviewInfo({
       <Row label="Printer">
         <strong>{s.printer}</strong>
       </Row>
-      <Row label={'Generic ' + s.material}>
+      <Row label={filamentOf(s).name}>
         <strong>{fmt(r.meters, 2)} m</strong>
       </Row>
       <Row label="Layers">

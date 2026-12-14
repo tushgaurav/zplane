@@ -1,6 +1,7 @@
 import { validateExpert } from './processSettings'
 import { printerOf } from '../printers'
 import { validateMachine } from './machine'
+import { validateMaterial } from './materials'
 import type { Settings } from './types'
 
 export function validate(s: Settings) {
@@ -19,6 +20,7 @@ export function validate(s: Settings) {
   if (s.supportStyle !== undefined && !['grid', 'tree', 'organic'].includes(s.supportStyle))
     throw new Error('Invalid support style.')
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
+  validateMaterial(s)
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
   validateMachine(s)
   const printer = printerOf(s)

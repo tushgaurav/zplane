@@ -152,3 +152,43 @@ test('a project with a user printer and custom G-code opens the same without sav
   reject({ printer: 'Creality Ender-3 V2', bed: [220, 220, 250] })
   reject({ nozzle: 0.8 })
 })
+
+test('an embedded filament survives a project round trip and its absence keeps the generic material', async () => {
+  const plain = demo()
+  const restored = unpack(await loadProject(saveProject(pack(plain))))
+  assert.equal(restored.settings.filament, undefined)
+  assert.equal(restored.settings.material, 'PLA')
+  const input = demo()
+  input.settings = {
+    ...input.settings,
+    material: 'PA-CF',
+    nozzleTemp: 280,
+    bedTemp: 100,
+    fan: 30,
+    filament: {
+      name: 'Generic PA-CF',
+      vendor: 'Generic',
+      diameter: 1.75,
+      density: 1.04,
+      maxFlow: 8,
+      flowRatio: 1,
+      pressureAdvance: 0.03,
+      fanOffLayers: 3,
+      fullFanLayer: 2,
+      minLayerTime: 2,
+      retraction: 1,
+    },
+  }
+  const output = unpack(await loadProject(saveProject(pack(input))))
+  assert.deepEqual(output.settings, input.settings)
+  const data = pack(input)
+  const state = data.state as { settings: typeof input.settings }
+  for (const settings of [
+    { ...state.settings, filament: undefined },
+    { ...state.settings, filament: { ...state.settings.filament!, density: -1 } },
+    { ...state.settings, filament: { ...state.settings.filament!, startGcode: 'M104' } },
+    { ...state.settings, material: 'PA-CF\nM104 S999' },
+    { ...state.settings, nozzleTemp: 320 },
+  ])
+    assert.throws(() => unpack({ ...data, state: { ...state, settings } }))
+})

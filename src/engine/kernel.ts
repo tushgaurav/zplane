@@ -1,5 +1,5 @@
 import { automatic, expertDefaults } from './processSettings'
-import { filamentDiameter, properties } from './materials'
+import { filamentOf } from './materials'
 import { printerOf } from '../printers'
 import { expandGcode, type GcodeContext } from './machine'
 import { validate } from './validate'
@@ -44,7 +44,7 @@ function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
 }
 
 function parameters(s: Settings, maxZ: number) {
-  const material = properties(s.material)
+  const material = filamentOf(s)
   const expert = { ...expertDefaults(s), ...s.expert }
   const auto = automatic(s)
   const [bed_width, bed_depth, bed_height] = s.bed
@@ -100,7 +100,9 @@ function parameters(s: Settings, maxZ: number) {
     close_fan_the_first_x_layers: expert.fanOffLayers,
     full_fan_speed_layer: expert.fullFanLayer,
     slow_down_layer_time: expert.minLayerTime,
+    // The filament and process flow ratios multiply, as in OrcaSlicer.
     print_flow_ratio: expert.flowRatio,
+    flow_ratio: material.flowRatio,
     enable_pressure_advance: expert.pressureAdvance > 0,
     pressure_advance: expert.pressureAdvance || 0.02,
     retract_length: s.retraction ?? auto.retraction,
@@ -109,8 +111,8 @@ function parameters(s: Settings, maxZ: number) {
     reduce_crossing_wall: expert.avoidCrossing,
     reduce_infill_retraction: expert.reduceInfillRetraction,
     z_hop: maxZ + s.layerHeight + expert.zHop <= bed_height ? expert.zHop : 0,
-    filament_diameter: filamentDiameter,
-    filament_max_volumetric_speed: [material.flow],
+    filament_diameter: material.diameter,
+    filament_max_volumetric_speed: [material.maxFlow],
     brim_width: s.brim ? (s.brimWidth ?? auto.brimWidth) : 0,
     brim_object_gap: expert.brimGap,
     skirt_loops: s.skirt ? expert.skirtLoops : 0,
@@ -178,7 +180,7 @@ function gcodeContext(s: Settings, layers: Layer[], first: string): GcodeContext
     layer_height: s.layerHeight,
     first_layer_height: s.expert?.firstLayerHeight ?? s.layerHeight,
     material: s.material,
-    filament_diameter: filamentDiameter,
+    filament_diameter: filamentOf(s).diameter,
     retraction: s.retraction ?? automatic(s).retraction,
     start_x: approach ? Number(approach[1]) : undefined,
     start_y: approach ? Number(approach[2]) : undefined,
@@ -379,7 +381,8 @@ export async function runSlice(
       time = floorTime + stats.time_estimate * vase.share
     }
     const meters = filament / 1000
-    const grams = meters * Math.PI * (filamentDiameter / 2) ** 2 * properties(settings.material).density
+    const { diameter, density } = filamentOf(settings)
+    const grams = meters * Math.PI * (diameter / 2) ** 2 * density
     const seconds = Math.round(time)
     const gcode = exportCode ? preparePrint(chunks, settings, layers, seconds, meters) : ''
     report(1)
