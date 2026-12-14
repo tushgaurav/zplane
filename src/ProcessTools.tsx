@@ -6,11 +6,12 @@ import {
   Download,
   Pencil,
   RotateCcw,
+  Search,
   SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react'
-import { Dialog, Num, Row, Select, Switch } from './controls'
+import { Dialog, IconButton, Num, Select, Switch } from './controls'
 import {
   applyProcess,
   fileLimit,
@@ -26,6 +27,7 @@ import {
   expertDefaults,
   expertLimits,
   seams,
+  wallGenerators,
   wallOrders,
   type ExpertSettings,
 } from './engine/processSettings'
@@ -68,13 +70,153 @@ export function ProcessTools({ settings, update }: Props) {
   )
 }
 
+type Key = keyof ExpertSettings
+type Field = Key | 'spiral' | 'skirt'
+const sections: [string, Field[]][] = [
+  [
+    'Quality',
+    [
+      'firstLayerHeight',
+      'lineWidth',
+      'firstLineWidth',
+      'seam',
+      'scarfSeam',
+      'scarfLength',
+      'ironingSpacing',
+      'ironingFlow',
+      'ironingSpeed',
+    ],
+  ],
+  [
+    'Walls',
+    [
+      'spiral',
+      'wallGenerator',
+      'wallOrder',
+      'outerLineWidth',
+      'innerLineWidth',
+      'thinWalls',
+      'oneWallFirstLayer',
+    ],
+  ],
+  ['Infill', ['infillAngle', 'infillOverlap']],
+  [
+    'Speed',
+    [
+      'outerWallSpeed',
+      'innerWallSpeed',
+      'sparseSpeed',
+      'solidSpeed',
+      'supportSpeed',
+      'firstSpeed',
+      'bridgeSpeed',
+    ],
+  ],
+  ['Travel', ['retractSpeed', 'zHop', 'minTravel', 'avoidCrossing', 'reduceInfillRetraction']],
+  [
+    'Supports',
+    ['buildPlateOnly', 'supportTopGap', 'interfaceLayers', 'supportXY', 'supportSpacing', 'treeDensity'],
+  ],
+  ['Adhesion', ['skirt', 'skirtLoops', 'skirtDistance', 'skirtHeight', 'brimGap', 'raftLayers']],
+  ['Cooling', ['fanOffLayers', 'fullFanLayer', 'minLayerTime']],
+  ['Extrusion', ['flowRatio', 'pressureAdvance']],
+]
+const names: Partial<Record<Field, string>> = {
+  spiral: 'Spiral vase',
+  skirt: 'Skirt',
+  seam: 'Seam position',
+  wallOrder: 'Wall order',
+  wallGenerator: 'Wall generator',
+  scarfSeam: 'Scarf seam',
+  thinWalls: 'Detect thin walls',
+  oneWallFirstLayer: 'One wall on first layer',
+  avoidCrossing: 'Avoid crossing walls',
+  reduceInfillRetraction: 'Reduce infill retraction',
+  buildPlateOnly: 'On build plate only',
+}
+const options: Partial<Record<Key, readonly string[]>> = {
+  seam: seams,
+  wallOrder: wallOrders,
+  wallGenerator: wallGenerators,
+}
+const integers: Partial<Record<Key, true>> = {
+  skirtLoops: true,
+  skirtHeight: true,
+  interfaceLayers: true,
+  raftLayers: true,
+  fanOffLayers: true,
+  fullFanLayer: true,
+}
+const notes: Partial<Record<Field, string>> = {
+  spiral: 'One outer wall that rises continuously. No infill, top layers, floor, brim, skirt or supports.',
+  pressureAdvance: '0 keeps the printer’s own value.',
+  minTravel: 'Shorter travel moves skip the retraction.',
+}
+
 function ExpertDialog({ settings: s, update }: Props) {
-  const defaults = expertDefaults(s)
   const limits = expertLimits(s.nozzle)
   const [draft, setDraft] = useState<Partial<ExpertSettings>>(s.expert ?? {})
-  const [skirt, setSkirt] = useState(!!s.skirt)
+  const [toggles, setToggles] = useState({ skirt: !!s.skirt, spiral: !!s.spiral })
+  const [query, setQuery] = useState('')
+  const defaults = expertDefaults({ ...s, expert: draft })
   const current = { ...defaults, ...draft }
-  function set<K extends keyof ExpertSettings>(key: K, value: ExpertSettings[K]) {
+  const label = (key: Field) => names[key] ?? limits[key as keyof typeof limits].label
+  // Switches outside the overrides are plain settings, so only overrides count as edited.
+  const edited = (key: Field) => Object.hasOwn(draft, key)
+  const vase = toggles.spiral
+  const noRetraction = s.retraction === 0 && 'Increase retraction in Advanced to use this.'
+  // Settings that would not change the print in the current state say why instead of doing nothing.
+  function reason(key: Field): string | false {
+    if (
+      vase &&
+      [
+        'scarfSeam',
+        'scarfLength',
+        'ironingSpacing',
+        'ironingFlow',
+        'ironingSpeed',
+        'innerLineWidth',
+        'wallOrder',
+        'oneWallFirstLayer',
+        'infillAngle',
+        'infillOverlap',
+        'innerWallSpeed',
+        'sparseSpeed',
+        'solidSpeed',
+        'supportSpeed',
+        'buildPlateOnly',
+        'supportTopGap',
+        'interfaceLayers',
+        'supportXY',
+        'supportSpacing',
+        'treeDensity',
+        'skirt',
+        'skirtLoops',
+        'skirtDistance',
+        'skirtHeight',
+        'brimGap',
+      ].includes(key)
+    )
+      return 'Not used in spiral vase mode.'
+    if (
+      ['supportSpeed', 'buildPlateOnly', 'supportTopGap', 'interfaceLayers', 'supportXY'].includes(key) ||
+      key === 'supportSpacing' ||
+      key === 'treeDensity'
+    ) {
+      if (!s.supports) return 'Turn on supports to use this.'
+      if (key === 'supportSpacing' && (s.supportStyle ?? 'grid') !== 'grid') return 'Grid supports only.'
+      if (key === 'treeDensity' && s.supportStyle !== 'tree') return 'Tree supports only.'
+    }
+    if (key.startsWith('ironing') && !s.ironing) return 'Turn on ironing in Advanced to use this.'
+    if (key === 'scarfLength' && !current.scarfSeam) return 'Turn on scarf seam to use this.'
+    if (key === 'thinWalls' && current.wallGenerator === 'Arachne')
+      return 'Arachne handles thin walls itself.'
+    if (key.startsWith('skirt') && key !== 'skirt' && !toggles.skirt) return 'Turn on the skirt to use this.'
+    if (key === 'brimGap' && !s.brim) return 'Turn on brim to use this.'
+    if (['retractSpeed', 'zHop', 'minTravel', 'reduceInfillRetraction'].includes(key)) return noRetraction
+    return false
+  }
+  function set<K extends Key>(key: K, value: ExpertSettings[K]) {
     setDraft((previous) => {
       const next = { ...previous }
       if (value === defaults[key]) delete next[key]
@@ -82,74 +224,140 @@ function ExpertDialog({ settings: s, update }: Props) {
       return next
     })
   }
-  function numeric(key: keyof typeof limits) {
-    const options = limits[key]
+  function reset(key: Key) {
+    setDraft((previous) => {
+      const next = { ...previous }
+      delete next[key]
+      return next
+    })
+  }
+  function control(key: Field) {
+    const name = label(key)
+    if (key === 'skirt' || key === 'spiral')
+      return (
+        <Switch label={name} value={toggles[key]} onChange={(v) => setToggles((t) => ({ ...t, [key]: v }))} />
+      )
+    const value = current[key]
+    if (typeof value === 'boolean')
+      return <Switch label={name} value={value} onChange={(v) => set(key, v as never)} />
+    if (typeof value === 'string')
+      return (
+        <Select
+          label={name}
+          value={value}
+          options={[...options[key]!]}
+          onChange={(v) => set(key, v as never)}
+        />
+      )
+    const range = limits[key as keyof typeof limits]
     return (
-      <Row label={options.label}>
-        <Num {...options} buttons={key === 'skirtLoops'} value={current[key]} onChange={(v) => set(key, v)} />
-      </Row>
+      <Num
+        {...range}
+        label={name}
+        buttons={!!integers[key]}
+        value={value}
+        onChange={(v) => set(key, v as never)}
+      />
     )
   }
+  const search = query.trim().toLowerCase()
+  const visible = sections
+    .map(
+      ([title, fields]) =>
+        [title, fields.filter((key) => label(key).toLowerCase().includes(search))] as const,
+    )
+    .filter(([, fields]) => fields.length)
+  const changes = Object.keys(draft).length
+  const pristine = !Object.keys(draft).length && toggles.skirt === !!s.skirt && toggles.spiral === !!s.spiral
   return (
     <div className="expert-dialog">
-      <div className="spread">
-        <strong>{s.nozzle} mm nozzle</strong>
-        <button
-          className="reset-process"
-          disabled={!Object.keys(draft).length && skirt === !!s.skirt}
-          onClick={() => {
-            setDraft({})
-            setSkirt(!!s.skirt)
-          }}
-        >
-          <RotateCcw />
-          Reset Overrides
-        </button>
+      <div className="expert-tools">
+        <div className="spread">
+          <strong>
+            {s.nozzle} mm nozzle
+            {changes > 0 && (
+              <span className="expert-count">{changes === 1 ? '1 change' : changes + ' changes'}</span>
+            )}
+          </strong>
+          <button
+            className="reset-process"
+            disabled={pristine}
+            onClick={() => {
+              setDraft({})
+              setToggles({ skirt: !!s.skirt, spiral: !!s.spiral })
+            }}
+          >
+            <RotateCcw />
+            Reset Overrides
+          </button>
+        </div>
+        <label className="expert-search">
+          <Search />
+          <input
+            type="search"
+            aria-label="Search settings"
+            placeholder="Search settings"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && query) {
+                e.stopPropagation()
+                e.preventDefault()
+                setQuery('')
+              }
+            }}
+          />
+        </label>
       </div>
-      <h4>Walls & infill</h4>
-      {numeric('lineWidth')}
-      <Row label="Seam position">
-        <Select
-          label="Seam position"
-          value={current.seam}
-          options={[...seams]}
-          onChange={(v) => set('seam', v as ExpertSettings['seam'])}
-        />
-      </Row>
-      <Row label="Wall order">
-        <Select
-          label="Wall order"
-          value={current.wallOrder}
-          options={[...wallOrders]}
-          onChange={(v) => set('wallOrder', v as ExpertSettings['wallOrder'])}
-        />
-      </Row>
-      {numeric('infillAngle')}
-      <h4>Speed & travel</h4>
-      {numeric('firstSpeed')}
-      {numeric('bridgeSpeed')}
-      {s.retraction === 0 ? (
-        <p>Increase retraction in Advanced to tune Z-hop and retraction speed.</p>
-      ) : (
-        <>
-          {numeric('retractSpeed')}
-          {numeric('zHop')}
-        </>
-      )}
-      <h4>Bed adhesion</h4>
-      <Row label="Skirt">
-        <Switch label="Skirt" value={skirt} onChange={setSkirt} />
-      </Row>
-      {skirt && (
-        <>
-          {numeric('skirtLoops')}
-          {numeric('skirtDistance')}
-        </>
-      )}
+      {visible.map(([title, fields]) => {
+        const count = fields.filter(edited).length
+        return (
+          <section key={title} aria-label={title}>
+            <h4>
+              {title}
+              {count > 0 && <span className="expert-count">{count}</span>}
+            </h4>
+            {fields.map((key) => {
+              const why = reason(key)
+              const name = label(key)
+              const note = why || notes[key]
+              return (
+                <div
+                  key={key}
+                  className={'row expert-row' + (edited(key) ? ' edited' : '') + (why ? ' inactive' : '')}
+                  data-field={name}
+                >
+                  <span>
+                    {name}
+                    {note && <small>{note}</small>}
+                  </span>
+                  <fieldset disabled={!!why}>{control(key)}</fieldset>
+                  <IconButton
+                    icon={RotateCcw}
+                    side="left"
+                    label={'Reset ' + name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}
+                    className={'reset-field' + (edited(key) ? '' : ' unchanged')}
+                    disabled={!edited(key)}
+                    onClick={() => reset(key as Key)}
+                  />
+                </div>
+              )
+            })}
+          </section>
+        )
+      })}
+      {!visible.length && <p className="expert-empty">No settings match “{query.trim()}”.</p>}
       <div className="expert-footer">
         <button
           className="primary"
-          onClick={() => update({ ...s, expert: Object.keys(draft).length ? draft : undefined, skirt })}
+          onClick={() =>
+            update({
+              ...s,
+              expert: Object.keys(draft).length ? draft : undefined,
+              skirt: toggles.skirt,
+              spiral: toggles.spiral || undefined,
+            })
+          }
         >
           Apply Settings
         </button>

@@ -48,6 +48,8 @@ function parameters(s: Settings, maxZ: number) {
   const [bed_width, bed_depth, bed_height] = s.bed
   const printer = printerFor(s.printer)
   const accel = printer?.brand && printer.output === 'marlin' ? 500 : 1500
+  // Feature widths left unset follow line_width inside the kernel.
+  const width = (key: 'firstLineWidth' | 'outerLineWidth' | 'innerLineWidth') => s.expert?.[key] ?? 0
   return {
     bed_width,
     bed_depth,
@@ -55,17 +57,32 @@ function parameters(s: Settings, maxZ: number) {
     auto_center: false,
     nozzle_diameter: s.nozzle,
     line_width: expert.lineWidth,
+    initial_layer_line_width: width('firstLineWidth'),
+    outer_wall_line_width: width('outerLineWidth'),
+    inner_wall_line_width: width('innerLineWidth'),
     seam_position: expert.seam.toLowerCase(),
+    seam_slope_type: expert.scarfSeam ? 'external' : 'none',
+    scarf_length: expert.scarfLength,
     wall_sequence: expert.wallOrder === 'Outer first' ? 'outer wall/inner wall' : 'inner wall/outer wall',
+    wall_generator: expert.wallGenerator.toLowerCase(),
+    detect_thin_wall: expert.thinWalls,
+    only_one_wall_first_layer: expert.oneWallFirstLayer,
+    spiral_mode: !!s.spiral,
     infill_angle: expert.infillAngle,
+    infill_wall_overlap: expert.infillOverlap,
     layer_height: s.layerHeight,
-    first_layer_height: s.layerHeight,
+    first_layer_height: expert.firstLayerHeight,
     wall_loops: s.walls,
     top_shell_layers: s.topLayers ?? auto.topLayers,
     bottom_shell_layers: s.bottomLayers ?? auto.bottomLayers,
     infill_density: s.infill / 100,
     sparse_infill_pattern: s.pattern,
-    print_speed: s.speed,
+    // print_speed is the outer wall speed. Every other feature is pinned to the general speed.
+    print_speed: expert.outerWallSpeed,
+    inner_wall_speed: expert.innerWallSpeed,
+    sparse_infill_speed: expert.sparseSpeed,
+    internal_solid_infill_speed: expert.solidSpeed,
+    support_speed: expert.supportSpeed,
     first_layer_speed: expert.firstSpeed,
     bridge_speed: expert.bridgeSpeed,
     travel_speed: s.travelSpeed ?? auto.travelSpeed,
@@ -75,19 +92,42 @@ function parameters(s: Settings, maxZ: number) {
     machine_max_speed_z: 5,
     nozzle_temp: Math.round(s.nozzleTemp),
     bed_temp: Math.round(s.bedTemp),
+    first_layer_nozzle_temp: s.firstNozzleTemp === undefined ? -1 : Math.round(s.firstNozzleTemp),
+    first_layer_bed_temp: s.firstBedTemp === undefined ? -1 : Math.round(s.firstBedTemp),
     fan_speed: s.fan ?? auto.fan,
+    close_fan_the_first_x_layers: expert.fanOffLayers,
+    full_fan_speed_layer: expert.fullFanLayer,
+    slow_down_layer_time: expert.minLayerTime,
+    print_flow_ratio: expert.flowRatio,
+    enable_pressure_advance: expert.pressureAdvance > 0,
+    pressure_advance: expert.pressureAdvance || 0.02,
     retract_length: s.retraction ?? auto.retraction,
     retract_speed: expert.retractSpeed,
+    retraction_minimum_travel: expert.minTravel,
+    reduce_crossing_wall: expert.avoidCrossing,
+    reduce_infill_retraction: expert.reduceInfillRetraction,
     z_hop: maxZ + s.layerHeight + expert.zHop <= bed_height ? expert.zHop : 0,
     filament_diameter: filamentDiameter,
     filament_max_volumetric_speed: [material.flow],
     brim_width: s.brim ? (s.brimWidth ?? auto.brimWidth) : 0,
+    brim_object_gap: expert.brimGap,
     skirt_loops: s.skirt ? expert.skirtLoops : 0,
     skirt_distance: expert.skirtDistance,
+    skirt_height: expert.skirtHeight,
+    raft_layers: expert.raftLayers,
     enable_support: s.supports,
-    support_style: s.supportStyle === 'tree' ? 'tree_lite' : 'grid',
+    support_style: s.supportStyle === 'organic' ? 'tree' : s.supportStyle === 'tree' ? 'tree_lite' : 'grid',
     support_threshold_angle: s.supportAngle ?? auto.supportAngle,
+    support_on_build_plate_only: expert.buildPlateOnly,
+    support_top_z_distance: expert.supportTopGap,
+    support_interface_top_layers: expert.interfaceLayers,
+    support_xy_distance: expert.supportXY,
+    support_base_pattern_spacing: expert.supportSpacing,
+    support_density: expert.treeDensity / 100,
     ironing_type: s.ironing ? 'top' : 'none',
+    ironing_spacing: expert.ironingSpacing,
+    ironing_flow: expert.ironingFlow,
+    ironing_speed: expert.ironingSpeed,
     gcode_flavor: printer?.output === 'klipper' ? 'klipper' : 'marlin',
     gcode_role_tags: true,
     use_relative_e_distances: true,
@@ -112,14 +152,18 @@ function preview({ paths, z, widths }: SliceLayer, [width, depth]: Settings['bed
 // Replace the kernel's reference preamble (which deliberately skips homing)
 // and finish above the last layer without exceeding the selected build height.
 function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: number, meters: number) {
-  const start = chunks[0].indexOf('; LAYER 0 ')
+  // A raft comes before layer 0 and has its own markers.
+  const start = chunks[0].search(/^; (?:raft|LAYER) 0 /m)
   const last = chunks.length - 1
   const end = chunks[last].lastIndexOf('; end')
   if (start < 0 || end < 0) throw new Error('No complete printable toolpath was produced.')
-  const nozzle = Math.round(s.nozzleTemp),
-    bed = Math.round(s.bedTemp)
+  // Heat to the first layer temperatures. The kernel switches to the regular ones at layer 1.
+  const nozzle = Math.round(s.firstNozzleTemp ?? s.nozzleTemp),
+    bed = Math.round(s.firstBedTemp ?? s.bedTemp)
   const klipper = printerFor(s.printer)?.output === 'klipper'
   const first = chunks[0].slice(start)
+  // M900 for Marlin, SET_PRESSURE_ADVANCE for Klipper. The kernel puts it in the preamble replaced here.
+  const advance = chunks[0].slice(0, start).match(/^(?:M900|SET_PRESSURE_ADVANCE) .*$/gm) ?? []
   const approach = /^G0 (X[\d.]+ Y[\d.]+) /m.exec(first)
   const label = (value: string) => value.replace(/[^a-zA-Z0-9 +._-]/g, '').slice(0, 80)
   chunks[0] = [
@@ -155,6 +199,7 @@ function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: n
           ...(approach ? [`G0 ${approach[1]} F3000`] : []),
           `M109 S${nozzle}`,
         ]),
+    ...advance,
     'G92 E0',
     first,
   ].join('\n')

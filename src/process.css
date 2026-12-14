@@ -64,6 +64,109 @@
 }
 .expert-dialog .row {
   scroll-margin-bottom: 62px;
+  scroll-margin-top: 104px;
+}
+.expert-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: -6px 0 0;
+  padding: 6px 0;
+  background: var(--surface);
+}
+.expert-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 0 10px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--muted);
+}
+.expert-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.expert-search svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.expert-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.expert-count {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.expert-dialog .expert-row {
+  height: auto;
+  min-height: 44px;
+  padding: 5px 0;
+}
+.expert-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  align-items: start;
+  gap: 1px;
+}
+.expert-row small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+  font-weight: 400;
+}
+.expert-row.edited > span:first-child {
+  color: var(--accent);
+  font-weight: 560;
+}
+.expert-row.inactive > span:first-child {
+  color: var(--muted);
+}
+.expert-row fieldset {
+  display: flex;
+  justify-content: end;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.expert-row fieldset:disabled {
+  opacity: 0.45;
+}
+.expert-row .reset-field {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  color: var(--accent);
+}
+.expert-row .reset-field svg {
+  width: 14px;
+  height: 14px;
+}
+.expert-row .reset-field.unchanged {
+  visibility: hidden;
+}
+.expert-empty {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 18px 0;
 }
 .expert-dialog .num,
 .expert-dialog .row .select {
@@ -206,4 +309,13 @@
   .expert-dialog h4 {
     margin: 8px 0 2px;
   }
+}
+.vase-note {
+  margin: -2px 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
 }
