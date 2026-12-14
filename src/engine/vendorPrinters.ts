@@ -64,7 +64,7 @@ const vendorNames: Record<string, string> = {
 const filament285 = /^(Lulzbot|UltiMaker|re3D)$/
 const pellets = /^Ginger Additive$/
 const multiTool = /\b(IDEX|IDRE|Dual|\dT|Tool ?Changer|COPY MODE|MIRROR MODE)\b|\((Left|Right)\)/i
-const nozzleSuffix = /\s*\(?\b\d+(\.\d+)?\s*nozzle\)?\s*$/i
+const nozzleSuffix = /\s*\(?(?<![\d.])\d+(\.\d+)?\s*(mm\s*)?nozzle\)?\s*$/i
 
 const first = (v: unknown) => (Array.isArray(v) ? v[0] : v)
 const num = (v: unknown) => {

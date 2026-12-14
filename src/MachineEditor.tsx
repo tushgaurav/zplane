@@ -6,6 +6,7 @@ import {
   defaultGcode,
   definitionLimits,
   gcodeText,
+  motionLimits,
   nameLimit,
   nozzleChoices,
   placeholders,
@@ -84,6 +85,9 @@ export function MachineEditor({
               retraction: d.retraction,
               maxNozzle: d.maxNozzle,
               maxBed: d.maxBed,
+              ...(d.retractSpeed !== undefined && { retractSpeed: d.retractSpeed }),
+              ...(d.zHop !== undefined && { zHop: d.zHop }),
+              ...(d.motion && Object.keys(d.motion).length > 0 && { motion: d.motion }),
             },
         start: d.start,
         end: d.end,
@@ -240,6 +244,27 @@ export function MachineEditor({
               onChange={(maxBed) => set({ maxBed })}
             />
           </Row>
+          {(
+            [
+              ['accelPrint', 1500, 'mm/s²'],
+              ['accelTravel', 1500, 'mm/s²'],
+              ['speedXY', 500, 'mm/s'],
+              ['speedZ', 5, 'mm/s'],
+            ] as const
+          ).map(([key, fallback, unit]) => (
+            <Row key={key} label={motionLimits[key].label}>
+              <Num
+                label={motionLimits[key].label}
+                unit={unit}
+                min={motionLimits[key].min}
+                max={motionLimits[key].max}
+                step={key === 'speedZ' ? 0.5 : key === 'speedXY' ? 10 : 100}
+                decimals={key === 'speedZ' ? 1 : 0}
+                value={d.motion?.[key] ?? fallback}
+                onChange={(n) => set({ motion: { ...d.motion, [key]: n } })}
+              />
+            </Row>
+          ))}
         </>
       )}
       {block('start', 'Start G-code', start)}

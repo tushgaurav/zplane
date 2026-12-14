@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Download, FileCode2, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { Check, Download, FileCode2, Library, Pencil, Plus, Trash2, Upload } from 'lucide-react'
 import { printerFor, printerOf, printers, type Printer } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
 import { Num, Row, Select } from './controls'
 import { MachineEditor, downloadPrinter, type Draft } from './MachineEditor'
+import { ConversionNotes, PrinterLibrary, loadCatalog, orcaFileLimit } from './PrinterLibrary'
+import type { Conversion } from './engine/vendorPrinters'
 import { cleanMachine, sameMachine } from './engine/machine'
 import { nozzleBound } from './engine/processSettings'
 import {
@@ -21,7 +23,7 @@ type Choice = {
   key: string
   printer: Printer
   machine?: MachineSettings
-  source: 'built-in' | 'saved' | 'project'
+  source: 'built-in' | 'saved' | 'project' | 'library'
 }
 
 const userChoice = (p: SavedPrinter, source: Choice['source'], key = 'saved:' + p.name): Choice => ({
@@ -41,7 +43,9 @@ export function PrinterDialog({
   const [library, setLibrary] = useState<SavedPrinter[]>([])
   const raw = useRef<string | null>(null)
   const [error, setError] = useState('')
-  const [mode, setMode] = useState<{ edit: Draft } | { remove: string }>()
+  const [mode, setMode] = useState<{ edit: Draft } | { remove: string } | { library: true }>()
+  // A printer chosen from the OrcaSlicer library or file, not yet applied or saved.
+  const [pending, setPending] = useState<Conversion>()
   // Machine settings picked for a built-in printer during this dialog, by name.
   const [picked, setPicked] = useState<Record<string, MachineSettings | undefined>>({
     [s.printer ?? '']: s.machine,
@@ -84,6 +88,7 @@ export function PrinterDialog({
       source: 'built-in' as const,
     })),
     ...(projectEntry ? [projectEntry] : []),
+    ...(pending ? [userChoice(pending.entry, 'library', 'pending')] : []),
     ...library.filter((p) => p.bed).map((p) => userChoice(p, 'saved')),
   ]
   const choice =
@@ -109,6 +114,7 @@ export function PrinterDialog({
     try {
       raw.current = storePrinters(localStorage, next, raw.current)
       setLibrary(next)
+      if (pending && next.some((p) => p.name === pending.entry.name)) setPending(undefined)
       setMode(undefined)
       setError('')
       if (focus) setKey(focus)
@@ -141,8 +147,16 @@ export function PrinterDialog({
   async function importFile(input: File) {
     setError('')
     try {
+      if (input.size > orcaFileLimit) throw new Error('Choose a printer JSON file under 256 KB.')
+      const json = JSON.parse(await input.text())
+      // OrcaSlicer presets carry no Zplane format marker.
+      if (json && typeof json === 'object' && !Array.isArray(json) && !('format' in json)) {
+        setPending((await loadCatalog()).importOrcaPrinter(json))
+        setKey('pending')
+        return
+      }
       if (input.size > printerFileLimit) throw new Error('Choose a printer JSON file under 64 KB.')
-      const entry = parseSavedPrinter(JSON.parse(await input.text()))
+      const entry = parseSavedPrinter(json)
       if (saved(entry.name))
         throw new Error(
           `${entry.name} already has saved settings in this browser. Delete them first to import.`,
@@ -163,6 +177,19 @@ export function PrinterDialog({
     }
   }
 
+  if (mode && 'library' in mode)
+    return (
+      <PrinterLibrary
+        cancel={() => setMode(undefined)}
+        choose={(c) => {
+          setPending(c)
+          setKey('pending')
+          setMode(undefined)
+          setError('')
+        }}
+      />
+    )
+
   if (mode && 'edit' in mode)
     return (
       <MachineEditor
@@ -177,7 +204,7 @@ export function PrinterDialog({
     )
 
   const draftFor = (c: Choice): Draft => ({
-    project: c.source === 'project' || undefined,
+    project: c.source === 'project' || c.source === 'library' || undefined,
     previous: c.source === 'saved' ? c.printer.name : undefined,
     name: c.printer.user ? c.printer.name : '',
     builtIn: c.source === 'built-in' ? c.printer : undefined,
@@ -187,6 +214,9 @@ export function PrinterDialog({
     retraction: c.printer.retraction,
     maxNozzle: c.printer.maxNozzle,
     maxBed: c.printer.maxBed,
+    retractSpeed: c.machine?.definition?.retractSpeed,
+    zHop: c.machine?.definition?.zHop,
+    motion: c.machine?.definition?.motion,
     start: c.machine?.start,
     end: c.machine?.end,
   })
@@ -232,6 +262,10 @@ export function PrinterDialog({
           <button className="secondary" onClick={() => file.current?.click()}>
             <Upload />
             Import JSON
+          </button>
+          <button className="secondary" onClick={() => setMode({ library: true })}>
+            <Library />
+            Browse Printer Library
           </button>
           <input
             hidden
@@ -354,6 +388,23 @@ export function PrinterDialog({
           </button>
         </p>
       )}
+      {choice.source === 'library' && pending && (
+        <div className="library-pending">
+          <p className="caution">
+            From OrcaSlicer&apos;s printer library and not validated on hardware. Applying it stores it in
+            this project.{' '}
+            <button
+              className="link"
+              onClick={() =>
+                save({ ...pending.entry, machine: cleanMachine(pending.entry.machine)! }, undefined, true)
+              }
+            >
+              {saved(selected.name) ? 'Replace Saved Printer' : 'Save to This Browser'}
+            </button>
+          </p>
+          <ConversionNotes conversion={pending} />
+        </div>
+      )}
       {choice.source === 'project' && (
         <p className="caution">
           This printer came from the opened project file and is not saved in this browser.{' '}
@@ -423,7 +474,16 @@ export function PrinterDialog({
           )}
           <button
             className="primary"
-            onClick={() =>
+            onClick={() => {
+              // Retraction speed and Z-hop of a library printer become expert overrides, like retraction.
+              if (selected.name !== s.printer) {
+                const next = choice.machine?.definition,
+                  previous = s.machine?.definition
+                for (const k of ['retractSpeed', 'zHop'] as const) {
+                  if (next?.[k] !== undefined) expert[k] = next[k]
+                  else if (previous?.[k] !== undefined && expert[k] === previous[k]) delete expert[k]
+                }
+              }
               done({
                 printer: selected.name,
                 machine: cleanMachine(choice.machine),
@@ -441,7 +501,7 @@ export function PrinterDialog({
                     ? s.retraction
                     : selected.retraction,
               })
-            }
+            }}
           >
             Apply Printer
           </button>
@@ -463,7 +523,13 @@ function PrinterChoice({
   const detail = pr.brand || pr.user ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'
   return (
     <button
-      aria-label={source === 'project' ? pr.name + ' (From Project)' : pr.name}
+      aria-label={
+        source === 'project'
+          ? pr.name + ' (From Project)'
+          : source === 'library'
+            ? pr.name + ' (From Library)'
+            : pr.name
+      }
       aria-description={detail}
       aria-pressed={active}
       onClick={pick}
@@ -471,7 +537,13 @@ function PrinterChoice({
       <PrinterArt frame={pr.frame} />
       <span>
         <strong>{pr.brand ? pr.name.slice(pr.brand.length + 1) : pr.name}</strong>
-        <small>{source === 'project' ? 'From project · ' + detail : detail}</small>
+        <small>
+          {source === 'project'
+            ? 'From project · ' + detail
+            : source === 'library'
+              ? 'From library · ' + detail
+              : detail}
+        </small>
       </span>
       {active && <Check className="printer-check" />}
     </button>
