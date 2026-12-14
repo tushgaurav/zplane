@@ -1,6 +1,12 @@
 /* Preview insights: color legend, feature breakdown, layer time chart and move scrubber. */
 .preview-insights {
-  padding-top: 0;
+  padding: 0 var(--pad) var(--pad);
+}
+.preview-insights .row {
+  height: 38px;
+}
+.preview-insights h3 {
+  margin-bottom: 8px;
 }
 .thumbnail-setting {
   margin-top: 18px;

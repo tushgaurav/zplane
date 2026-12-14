@@ -187,7 +187,7 @@ try {
   assert.ok(!hollow.equals(await surface()), 'Infill missing from the open preview')
   await sw('Walls').click()
   console.log('Zoomed wall occlusion and path filtering OK')
-  await page.getByRole('slider').fill('32')
+  await page.getByRole('slider', { name: 'Layer', exact: true }).fill('32')
   await btn('Isolate Layer').click()
   await sw('Travel').click()
   await btn('View Options').click()
@@ -203,7 +203,7 @@ try {
   await expectTheme('blueprint')
   await btn('Close Themes').click()
   assert.equal(await page.locator('.percent').innerText(), zoom)
-  assert.equal(await page.getByRole('slider').inputValue(), '32')
+  assert.equal(await page.getByRole('slider', { name: 'Layer', exact: true }).inputValue(), '32')
   assert.ok(await sw('Travel').isChecked())
   await shot('blueprint-layer')
   await page.getByRole('button', { name: /^Export G-Code/ }).click()
@@ -417,7 +417,7 @@ try {
   assert.match(viewer, /4\.25 g/)
   assert.match(await page.locator('.status').innerText(), /50 layers/)
   assert.equal(await page.getByRole('button', { name: /^Export/ }).count(), 0)
-  await page.getByRole('slider').fill('12')
+  await page.getByRole('slider', { name: 'Layer', exact: true }).fill('12')
   await shot('gcode')
   await page.getByRole('button', { name: /^Close Viewer/ }).click()
   await page.locator('.imported-file').waitFor({ state: 'hidden' })
@@ -674,6 +674,136 @@ try {
     assert.match(await page.locator('.status').innerText(), /Text · ZP 3D\s+[\d.]+ × [\d.]+ × 2 mm/)
     await sliced()
     console.log('Add Shape, Boolean and 3D Text OK')
+  }
+  // --- preview insights ---
+  {
+    const printerBefore = (await printerButton.innerText()).split('\n')[0]
+    await printerButton.click()
+    await btn('Creality Ender-3 Pro').click()
+    await btn('Apply Printer').click()
+    await project('Sample Library')
+    await btn('Calibration Cube').click()
+    await page.getByRole('button', { name: /^Slice Plate/ }).click()
+    await page.locator('.preview-dock').waitFor({ timeout: 30000 })
+    const colorBy = page.getByLabel('Color By', { exact: true })
+    const legend = async () =>
+      Promise.all(
+        ['min', 'max'].map(async (k) => Number(await page.locator(`[data-legend=${k}]`).innerText())),
+      )
+    for (const [mode, low, high] of [
+      ['speed', 5, 300],
+      ['layerTime', 1, 600],
+      ['width', 0.05, 1.2],
+      ['flow', 0.1, 40],
+    ]) {
+      await colorBy.selectOption(mode)
+      const [min, max] = await legend()
+      assert.ok(min >= low && max <= high && min < max, `${mode} legend ${min} to ${max}`)
+    }
+    await colorBy.selectOption('feature')
+    assert.equal(await page.locator('.ramp').count(), 0)
+    // The feature times add up to the print time shown in the summary.
+    const rows = page.locator('.breakdown tbody tr')
+    const features = await rows.evaluateAll((trs) => trs.map((tr) => tr.dataset.feature))
+    for (const name of ['Travel', 'Walls', 'Sparse Infill', 'Solid Infill'])
+      assert.ok(features.includes(name))
+    const parts = await rows.evaluateAll((trs) =>
+      trs.reduce((sum, tr) => sum + Number(tr.dataset.seconds), 0),
+    )
+    const total = Number(await page.locator('[data-total-seconds]').getAttribute('data-total-seconds'))
+    assert.ok(Math.abs(parts - total) <= 1, `${parts} vs ${total}`)
+    const summary = await page.locator('.summary div').first().locator('strong').innerText()
+    assert.equal(await page.locator('.breakdown tfoot th').nth(1).innerText(), summary)
+    await page.getByTitle('Show Only Walls').click()
+    assert.ok((await sw('Walls').isChecked()) && !(await sw('Sparse Infill').isChecked()))
+    await page.getByTitle('Show All Features').click()
+    assert.ok(await sw('Sparse Infill').isChecked())
+    // Clicking the layer time chart jumps to that layer.
+    const layerSlider = page.getByRole('slider', { name: 'Layer', exact: true })
+    const chart = page.locator('.layer-chart canvas')
+    const box = await chart.boundingBox()
+    await chart.click({ position: { x: box.width * 0.25, y: box.height / 2 } })
+    const jumped = Number(await layerSlider.inputValue())
+    assert.ok(jumped > 15 && jumped < 35, `chart jumped to ${jumped}`)
+    assert.match(await page.locator('.chart-readout').innerText(), new RegExp(`Layer ${jumped} `))
+    // The move scrubber and the arrow keys step through the layer.
+    const readout = page.locator('.move-readout')
+    const whole = await readout.innerText()
+    await page.getByRole('slider', { name: 'Move', exact: true }).fill('3')
+    const third = await readout.innerText()
+    assert.notEqual(third, whole)
+    assert.match(third, /Move 3 /)
+    assert.match(third, /\d+ mm\/s/)
+    await page.keyboard.press('ArrowRight')
+    assert.match(await readout.innerText(), /Move 4 /)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowLeft')
+    assert.match(await readout.innerText(), /Move 2 /)
+    assert.equal(Number(await layerSlider.inputValue()), jumped)
+    // The exported file carries PNG thumbnails of the stated sizes.
+    assert.match(await page.locator('.thumbnail-setting .select span').innerText(), /32 × 32 and 400 × 300/)
+    await page.getByRole('button', { name: /^Export G-Code/ }).click()
+    const file = (
+      await dl(() => page.getByText('Download G-Code', { exact: false }).click())
+    ).buffer.toString()
+    const blocks = [...file.matchAll(/^; thumbnail begin (\d+)x(\d+) (\d+)\n([\s\S]*?)^; thumbnail end$/gm)]
+    assert.deepEqual(
+      blocks.map((b) => b[1] + 'x' + b[2]),
+      ['32x32', '400x300'],
+    )
+    let bytes = 0
+    for (const [, w, h, length, body] of blocks) {
+      const data = body.replace(/^; /gm, '').replace(/\n/g, '')
+      assert.equal(data.length, Number(length))
+      const png = Buffer.from(data, 'base64')
+      bytes += data.length
+      assert.equal(png.subarray(1, 4).toString(), 'PNG')
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(w), Number(h)])
+    }
+    assert.ok(file.indexOf('; thumbnail begin') < file.search(/^G1 /m))
+    console.log(
+      `Thumbnails add ${(bytes / 1024).toFixed(1)} KB of base64 to a ${(file.length / 1024).toFixed(0)} KB file`,
+    )
+    await page.locator('.thumbnail-setting select').selectOption('')
+    await page.getByRole('button', { name: /^Export G-Code/ }).click()
+    const plain = (
+      await dl(() => page.getByText('Download G-Code', { exact: false }).click())
+    ).buffer.toString()
+    assert.doesNotMatch(plain, /thumbnail begin/)
+    await btn('Undo').click()
+    await btn('Prepare').click()
+    // Each plate in the archive carries its own picture, including the one not on screen.
+    await btn('Add Plate').click()
+    await page.locator('.empty').waitFor()
+    await btn('Add Shape').click()
+    await btn('Cylinder').click()
+    await set('Diameter', '40')
+    await set('Height', '8')
+    await btn('Add Cylinder').click()
+    await page.keyboard.press('[')
+    await plateMenu('All Plates')
+    await btn('Slice All Plates').click()
+    await btn('All Plates Sliced').waitFor({ timeout: 60000 })
+    const zipped = unzipSync(new Uint8Array((await dl(() => btn('Export All G-Code').click())).buffer))
+    const pictures = Object.keys(zipped)
+      .sort()
+      .map(
+        (name) =>
+          /; thumbnail begin 400x300 \d+\n([\s\S]*?)^; thumbnail end$/m.exec(strFromU8(zipped[name]))?.[1],
+      )
+    assert.equal(pictures.length, 2)
+    assert.ok(pictures.every(Boolean) && pictures[0] !== pictures[1], 'each plate needs its own thumbnail')
+    await page.keyboard.press('Escape')
+    await tab('Plate 2').click()
+    await plateMenu('Delete Plate')
+    assert.equal(await tabs(), 1)
+    await printerButton.click()
+    await btn(printerBefore).click()
+    await btn('Apply Printer').click()
+    await project('Sample Library')
+    await btn('Calibration Cube').click()
+    assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
+    console.log('Preview color modes, feature times, layer chart, move scrubber and thumbnails OK')
   }
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()

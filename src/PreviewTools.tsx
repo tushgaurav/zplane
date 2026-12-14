@@ -92,7 +92,7 @@ export function PreviewInsights({
   setThumbnails: (value: string) => void
 }) {
   return (
-    <div className="preview-info preview-insights">
+    <div className="preview-insights">
       <ColorLegend insights={props.insights} result={props.result} />
       <FeatureBreakdown {...props} />
       {thumbnails !== undefined && (
@@ -205,7 +205,12 @@ function FeatureBreakdown({
           {data.rows.map((row) => {
             const toggle = row.slot < pathColors.length
             return (
-              <tr key={row.slot} data-feature={row.name} className={toggle && !paths[row.slot] ? 'off' : ''}>
+              <tr
+                key={row.slot}
+                data-feature={row.name}
+                data-seconds={row.seconds}
+                className={toggle && !paths[row.slot] ? 'off' : ''}
+              >
                 <td>
                   {toggle ? (
                     <button
