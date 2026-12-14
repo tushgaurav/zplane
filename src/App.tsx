@@ -540,6 +540,8 @@ function App() {
     setTool('select')
     setSheet(false)
     if (result) {
+      // The layer may come from a taller plate viewed before.
+      setLayer((n) => Math.min(n, result.layers.length))
       setPreview(true)
       return
     }

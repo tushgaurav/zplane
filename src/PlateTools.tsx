@@ -222,6 +222,15 @@ export function PlateList({
         Every plate prints with the same printer, filament and print settings. Each one is sliced and exported
         as its own file.
       </p>
+      {!model && pending.some((r) => r.plate.actions?.length) && (
+        <p className="caution">
+          {pending
+            .filter((r) => r.plate.actions?.length)
+            .map((r) => plateName(r.plate, list.indexOf(r.plate)))
+            .join(', ')}{' '}
+          has layer actions but is not sliced, so it would be left out of the export. Slice all plates first.
+        </p>
+      )}
       <div className="plate-actions">
         <button className="secondary" disabled={!pending.length} onClick={sliceAll}>
           <Layers />
