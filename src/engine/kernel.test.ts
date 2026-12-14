@@ -223,3 +223,58 @@ test('large Z-hop overrides are suppressed close to the printer ceiling', async 
   const result = await runSlice(part, { ...profile, bed: [220, 180, 10], skirt: true, expert: { zHop: 5 } })
   for (const [, z] of result.gcode.matchAll(/^G1 Z([\d.]+)/gm)) assert.ok(Number(z) <= 10)
 })
+
+test('custom start and end G-code are expanded and still leave absolute XY and relative extrusion', async () => {
+  const s: Settings = {
+    ...profile,
+    printer: 'Workshop Klipper',
+    bed: [235, 235, 250],
+    nozzle: 0.6,
+    layerHeight: 0.3,
+    nozzleTemp: 212,
+    bedTemp: 58,
+    machine: {
+      definition: { flavor: 'klipper', nozzles: [0.4, 0.6], retraction: 1.2, maxNozzle: 280, maxBed: 110 },
+      start: [
+        'M82 ; absolute extrusion from a pasted profile',
+        'PRINT_START BED=[bed_temperature_initial_layer_single] HOTEND={first_layer_temperature[0]}',
+        'G1 X{first_layer_print_min[0]} Y{start_y} Z5 F3000',
+        '',
+      ].join('\n'),
+      end: 'G1 Z{park_z} F300\nPRINT_END ; [material] {layer_count} layers\n',
+    },
+  }
+  const result = await runSlice(box(120, 90), s)
+  const { gcode } = result
+  assert.match(gcode, /;FLAVOR:Klipper/)
+  assert.match(gcode, /^PRINT_START BED=58 HOTEND=212$/m)
+  assert.match(
+    gcode,
+    /^G1 X114\.315 Y95\.055 Z5 F3000\n; Zplane: absolute XY, relative extrusion\nG90\nM83\nG92 E0\n; LAYER 0 /m,
+  )
+  assert.match(gcode, /^G1 Z11 F300\nPRINT_END ; PLA 20 layers\n$/m)
+  assert.doesNotMatch(gcode, /[{}]|\[[a-z_]+\]|START_PRINT|END_PRINT\n/)
+  assert.equal(gcode.match(/^; LAYER /gm)?.length, result.layers.length)
+  const extruded = [...gcode.matchAll(/^G1 X[\d.]+ Y[\d.]+ E([\d.]+)/gm)].reduce(
+    (a, m) => a + Number(m[1]),
+    0,
+  )
+  assert.ok(Math.abs(extruded - result.meters * 1000) < 0.1)
+  // The default retraction comes from the user printer.
+  assert.match(gcode, /^G1 E-1\.2000 /m)
+  await assert.rejects(
+    runSlice(box(120, 90), { ...s, machine: { ...s.machine, end: 'M141 S[chamber_temperature]' } }),
+    /End G-code line 1: unknown placeholder/,
+  )
+  await assert.rejects(runSlice(box(120, 90), { ...s, nozzle: 0.8, layerHeight: 0.4 }), /nozzle/)
+})
+
+test('a built-in printer with a start override keeps its default end block', async () => {
+  const { gcode } = await runSlice(box(100, 80), {
+    ...profile,
+    machine: { start: 'G28\nM109 S{nozzle_temperature}' },
+  })
+  assert.match(gcode, /; Custom start G-code\nG28\nM109 S205\n; Zplane/)
+  assert.doesNotMatch(gcode, /M190 S60/)
+  assert.match(gcode, /M104 S0\nM140 S0\nM107\nM400\nM84\n$/)
+})

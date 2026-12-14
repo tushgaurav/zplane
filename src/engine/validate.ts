@@ -1,5 +1,6 @@
 import { validateExpert } from './processSettings'
-import { printerFor } from '../printers'
+import { printerOf } from '../printers'
+import { validateMachine } from './machine'
 import type { Settings } from './types'
 
 export function validate(s: Settings) {
@@ -19,8 +20,9 @@ export function validate(s: Settings) {
     throw new Error('Invalid support style.')
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
-  const printer = printerFor(s.printer)
-  if (printer && printer.output !== 'marlin' && !printer.nozzles.includes(s.nozzle))
+  validateMachine(s)
+  const printer = printerOf(s)
+  if (printer && (printer.output !== 'marlin' || printer.user) && !printer.nozzles.includes(s.nozzle))
     throw new Error('Choose a supported nozzle for this printer.')
   if (!Array.isArray(s.bed) || s.bed.length !== 3) throw new Error('Invalid bed dimensions.')
   for (const value of s.bed) check('Bed size (mm)', value, 10, 2000)
