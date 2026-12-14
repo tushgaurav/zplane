@@ -26,10 +26,24 @@ export interface LayerMotion {
 export type Cursor = { x: number; y: number; z: number; f: number }
 
 // Read the number after a G-code word without allocating substrings.
-function number(line: string, at: number) {
-  let end = at + 1
-  while (end < line.length && line.charCodeAt(end) !== 32 && line.charCodeAt(end) !== 59) end++
-  return +line.slice(at + 1, end)
+function number(text: string, at: number) {
+  let i = at + 1,
+    sign = 1,
+    value = 0,
+    scale = 0
+  if (text.charCodeAt(i) === 45) {
+    sign = -1
+    i++
+  }
+  for (; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c === 46) scale = 1
+    else if (c >= 48 && c <= 57) {
+      value = value * 10 + c - 48
+      if (scale) scale *= 10
+    } else break
+  }
+  return (sign * value) / (scale || 1)
 }
 
 /** Time one layer of the kernel's G-code (absolute XYZ, relative E) and attach
@@ -59,20 +73,19 @@ export function measureLayer(
       c2 = gcode.charCodeAt(pos + 2)
     // G0 and G1 only. The kernel does not emit arcs.
     if (c0 === 71 && (c1 === 48 || c1 === 49) && c2 === 32) {
-      const line = gcode.slice(pos, end)
       let x = cursor.x,
         y = cursor.y,
         z = cursor.z,
         e = 0
-      for (let i = 2; i < line.length; i++) {
-        const c = line.charCodeAt(i)
+      for (let i = pos + 2; i < end; i++) {
+        const c = gcode.charCodeAt(i)
         if (c === 59) break
-        if (line.charCodeAt(i - 1) !== 32) continue
-        if (c === 88) x = number(line, i)
-        else if (c === 89) y = number(line, i)
-        else if (c === 90) z = number(line, i)
-        else if (c === 69) e = number(line, i)
-        else if (c === 70) cursor.f = number(line, i) / 60
+        if (gcode.charCodeAt(i - 1) !== 32) continue
+        if (c === 88) x = number(gcode, i)
+        else if (c === 89) y = number(gcode, i)
+        else if (c === 90) z = number(gcode, i)
+        else if (c === 69) e = number(gcode, i)
+        else if (c === 70) cursor.f = number(gcode, i) / 60
       }
       const dx = x - cursor.x,
         dy = y - cursor.y

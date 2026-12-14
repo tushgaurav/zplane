@@ -77,20 +77,26 @@ export class Planner {
       uy = dy / length,
       uz = dz / length,
       ue = de / length
+    const ax = Math.abs(ux),
+      ay = Math.abs(uy),
+      az = Math.abs(uz),
+      ae = Math.abs(ue)
+    // Cap the feed and acceleration so no axis exceeds its own limit.
     let v = feed > 0 ? feed : l.maxSpeedXY
-    const axes: [number, number, number, number][] = [
-      [Math.abs(ux), l.maxSpeedXY, l.maxAccelXY, l.jerkXY],
-      [Math.abs(uy), l.maxSpeedXY, l.maxAccelXY, l.jerkXY],
-      [Math.abs(uz), l.maxSpeedZ, l.maxAccelZ, l.jerkZ],
-      [Math.abs(ue), l.maxSpeedE, Infinity, l.jerkE],
-    ]
+    if (ax * v > l.maxSpeedXY) v = l.maxSpeedXY / ax
+    if (ay * v > l.maxSpeedXY) v = l.maxSpeedXY / ay
+    if (az * v > l.maxSpeedZ) v = l.maxSpeedZ / az
+    if (ae * v > l.maxSpeedE) v = l.maxSpeedE / ae
     let accel = xyz <= 1e-6 ? l.accelRetract : de > 0 ? l.accelPrint : l.accelTravel
-    for (const [u, speed, acc] of axes) {
-      if (u * v > speed) v = speed / u
-      if (u * accel > acc) accel = acc / u
-    }
+    if (ax * accel > l.maxAccelXY) accel = l.maxAccelXY / ax
+    if (ay * accel > l.maxAccelXY) accel = l.maxAccelXY / ay
+    if (az * accel > l.maxAccelZ) accel = l.maxAccelZ / az
+    // The highest speed it can start from or stop at without exceeding any axis jerk.
     let safe = v
-    for (const [u, , , jerk] of axes) if (u * safe > jerk) safe = jerk / u
+    if (ax * safe > l.jerkXY) safe = l.jerkXY / ax
+    if (ay * safe > l.jerkXY) safe = l.jerkXY / ay
+    if (az * safe > l.jerkZ) safe = l.jerkZ / az
+    if (ae * safe > l.jerkE) safe = l.jerkE / ae
     d[j + 1] = ux * v
     d[j + 2] = uy * v
     d[j + 3] = uz * v
