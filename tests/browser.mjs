@@ -729,6 +729,11 @@ try {
     // The move scrubber and the arrow keys step through the layer.
     const readout = page.locator('.move-readout')
     const whole = await readout.innerText()
+    await page.keyboard.press('ArrowLeft')
+    const moveCount = Number(
+      await page.getByRole('slider', { name: 'Move', exact: true }).getAttribute('max'),
+    )
+    assert.match(await readout.innerText(), new RegExp(`Move ${(moveCount - 1).toLocaleString('en-US')} `))
     await page.getByRole('slider', { name: 'Move', exact: true }).fill('3')
     const third = await readout.innerText()
     assert.notEqual(third, whole)

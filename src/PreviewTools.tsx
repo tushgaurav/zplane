@@ -47,7 +47,7 @@ export function usePreviewInsights(show: SliceResult | undefined, layer: number,
   }
   const step = (delta: number) => {
     setPlaying(false)
-    seek((moves ?? count + (delta < 0 ? 1 : 0)) + delta)
+    seek((moves ?? count) + delta)
   }
   // Play a layer in about eight seconds, however many moves it has.
   useEffect(() => {
