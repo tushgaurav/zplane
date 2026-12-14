@@ -405,12 +405,14 @@ export function PreviewInfo({
   paths,
   setPaths,
   compare,
+  plate,
 }: {
   result: SliceResult
   p: Project
   paths: boolean[]
   setPaths: (a: boolean[]) => void
   compare: () => void
+  plate?: string
 }) {
   const s = p.settings
   return (
@@ -430,6 +432,11 @@ export function PreviewInfo({
           Cost<strong>${((p.price * r.grams) / 1000).toFixed(2)}</strong>
         </div>
       </div>
+      {plate && (
+        <Row label="Plate">
+          <strong>{plate}</strong>
+        </Row>
+      )}
       <Row label="Printer">
         <strong>{s.printer}</strong>
       </Row>

@@ -53,11 +53,12 @@ import {
   Triangle,
   LayoutGrid,
 } from 'lucide-react'
+import { ArrowRightLeft, CopyPlus } from 'lucide-react'
+import { zip } from 'fflate'
 import {
   duration as durationText,
   initial,
   demo,
-  arrange,
   placement,
   triangles,
   outside,
@@ -69,6 +70,23 @@ import {
   type Project,
 } from './project'
 import { printerFor } from './printers'
+import {
+  activeIndex,
+  addPlate,
+  countParts,
+  duplicatePlate,
+  fill,
+  maxParts,
+  movePart,
+  plateName,
+  plateState,
+  platesOf,
+  removePlate,
+  renamePlate,
+  reorderPlate,
+  switchPlate,
+} from './plates'
+import { Copies, MoveToPlate, PlateBar, PlateList } from './PlateTools'
 import { GcodePanel } from './GcodePanel'
 import { readGcode } from './io/readGcode'
 import type { GcodeView } from './io/gcode'
@@ -78,7 +96,7 @@ import { AutoOrient, PrintCheck } from './AnalysisTools'
 import { Cut, Split, Repair } from './MeshTools'
 import './workspace-tools.css'
 import { Workspace, type MeasurementPoint, type Tool, type View } from './scene'
-import { slice, type SliceResult } from './engine'
+import { slice, type Settings, type SliceResult } from './engine'
 import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
 import { pack, unpack } from './io/serialize'
 import { samples, type Sample } from './models'
@@ -96,7 +114,12 @@ const actions: [string, LucideIcon, string][] = [
   ['Cut', Scissors, 'C'],
   ['Split to Objects', Boxes, ''],
   ['Mesh Repair', Wrench, ''],
+  ['Make Copies', CopyPlus, ''],
+  ['Move to Plate', ArrowRightLeft, ''],
 ]
+// A slice stays valid for exactly the objects and settings it was made from.
+type Sliced = { parts: Part[]; settings: Settings; result: SliceResult }
+const plural = (n: number) => (n === 1 ? 'One object' : n + ' objects')
 const pathDefaults = [false, true, true, true, true, true, true]
 
 function download(blob: Blob, name: string) {
@@ -129,7 +152,7 @@ function App() {
     [working, setWorking] = useState(''),
     [progress, setProgress] = useState(0)
   const [external, setExternal] = useState<GcodeView>()
-  const [result, setResult] = useState<SliceResult>(),
+  const [slices, setSlices] = useState<Sliced[]>([]),
     [preview, setPreview] = useState(false),
     [layer, setLayer] = useState(1)
   const [paths, setPaths] = useState(pathDefaults),
@@ -144,6 +167,12 @@ function App() {
     lastProject = useRef(p)
   const s = p.settings,
     visible = p.parts.filter((q) => !q.hidden)
+  const plates = platesOf(p),
+    plate = activeIndex(p)
+  const sliced = (parts: Part[]) => slices.find((x) => x.parts === parts && x.settings === s)?.result
+  const result = sliced(p.parts)
+  const plateTitle = plateName(plates[plate], plate)
+  const fileName = p.name + (plates.length > 1 ? ' - ' + plateTitle : '')
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && (external ?? result)
@@ -153,6 +182,7 @@ function App() {
   const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
   const issue = violation ? 'Outside Build Volume' : collision ? 'Objects May Overlap' : ''
   const pristine =
+    plates.length === 1 &&
     p.parts.length === 1 &&
     part?.sample === 'helix' &&
     p.name === 'Helix Vase' &&
@@ -170,18 +200,22 @@ function App() {
     setPopup('')
   }
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
-  const resetSlice = () => {
+  // Slices of plates that still exist unchanged are kept. Everything else is dropped.
+  const resetSlice = (next: Project) => {
     job.current?.abort()
     setWorking('')
     setPlaying(false)
     setExternal(undefined)
-    setResult(undefined)
     setPreview(false)
+    const kept = platesOf(next)
+    setSlices((list) =>
+      list.filter((x) => x.settings === next.settings && kept.some((q) => q.parts === x.parts)),
+    )
   }
   const change = (patch: Partial<Project>, id?: string) => {
     const prev = lastProject.current
     const next = { ...prev, ...patch }
-    if (patch.parts || patch.settings) resetSlice()
+    if (patch.parts || patch.settings || 'plates' in patch) resetSlice(next)
     setPast((a) => [...a.slice(-39), prev])
     setFuture([])
     setProject(next)
@@ -192,9 +226,13 @@ function App() {
   const patchPart = (id: string, patch: Partial<Part>) =>
     change({ parts: lastProject.current.parts.map((q) => (q.id === id ? { ...q, ...patch } : q)) }, id)
   const history = (forward: boolean) => {
-    const next = (forward ? future : past).at(-1)
+    let next = (forward ? future : past).at(-1)
     if (!next) return
-    resetSlice()
+    // Show the plate this step changes, wherever the view was left.
+    const before = platesOf(p)
+    const changed = platesOf(next).findIndex((q) => !before.some((b) => b.parts === q.parts))
+    if (changed >= 0) next = switchPlate(next, changed)
+    resetSlice(next)
     setPopup('')
     setTool('select')
     setPast(forward ? [...past, p] : past.slice(0, -1))
@@ -205,23 +243,35 @@ function App() {
   }
   const home = () => view.current?.view('home')
   const replace = (next: Project) => {
-    change(next, next.parts[0]?.id)
+    change({ plates: undefined, active: undefined, ...next }, next.parts[0]?.id)
     setTool('select')
     close()
     setSheet(false)
     home()
   }
+  // Objects that do not fit the active plate continue on the following plates.
+  const spill = (moved: number, to: number[], list: Project) =>
+    `${plural(moved)} did not fit and moved to ${
+      to.length === 1 ? plateName(platesOf(list)[to[0]], to[0]) : to.length + ' other plates'
+    }.`
+  const layout = ({ parts, plates, active }: Project) => ({ parts, plates, active })
   function add(parts: Part[]) {
-    const fresh = pristine || !p.parts.length
-    const list = arrange([...(fresh ? [] : p.parts), ...parts], s.bed)
+    if (countParts(p) + parts.length > maxParts) {
+      close()
+      setToast('This import would exceed the 1,024 object project limit.')
+      return
+    }
+    const fresh = pristine || (!p.parts.length && plates.length === 1)
+    const { project, moved, to } = fill(p, [...(pristine ? [] : p.parts), ...parts])
     const name = fresh ? parts[0]?.name.replace(/\.(obj|stl|3mf)$/i, '') || 'Untitled' : p.name
-    change({ name, parts: list }, parts[0].id)
+    change({ name, ...layout(project) }, parts[0].id)
     setTool('select')
     close()
     setSheet(false)
     home()
-    if (list.some((a) => outside(a, s.bed)))
+    if (platesOf(project).some((q) => plateState(q.parts, s.bed) === 'outside'))
       setToast('Some objects are outside the bed. Use Scale to fit them.')
+    else if (moved) setToast(spill(moved, to, project))
   }
   async function load(files: FileList | null) {
     if (!files?.length || working) return
@@ -299,7 +349,7 @@ function App() {
             : ext === '3mf'
               ? export3MF(triangles(p.parts))
               : exportSTL(triangles(p.parts))
-      download(blob, p.name + '.' + ext)
+      download(blob, (ext === 'zplane' ? p.name : fileName) + '.' + ext)
     } catch (e) {
       fail(e)
     }
@@ -319,7 +369,7 @@ function App() {
   function applyParts(replacements: Part[]) {
     if (!part || !replacements.length) return
     const parts = p.parts.flatMap((q) => (q.id === part.id ? replacements : [q]))
-    if (parts.length > 1024) {
+    if (countParts(p) - p.parts.length + parts.length > maxParts) {
       close()
       setToast('This edit would exceed the 1,024 object project limit.')
       return
@@ -333,11 +383,17 @@ function App() {
   ))
   function duplicate() {
     if (!part) return
+    if (countParts(p) >= maxParts) {
+      setToast('This project already holds 1,024 objects.')
+      return
+    }
     const copy = { ...part, id: partId(), name: part.name.replace(/ copy( \d+)?$/, '') + ' copy' }
-    const parts = arrange([...p.parts, copy], s.bed)
-    change({ parts }, copy.id)
+    const { project, moved, to } = fill(p, [...p.parts, copy])
+    change(layout(project), copy.id)
     setTool('select')
-    if (parts.some((a) => outside(a, s.bed))) setToast('Copies need more space. Scale the objects to fit.')
+    if (project.parts.some((a) => outside(a, s.bed)))
+      setToast('Copies need more space. Scale the objects to fit.')
+    else if (moved) setToast(spill(moved, to, project))
   }
   function remove(id = part?.id) {
     if (!id) return
@@ -346,11 +402,42 @@ function App() {
     setTool('select')
   }
   const auto = () => {
-    const parts = arrange(p.parts, s.bed)
-    change({ parts })
+    const { project, moved, to } = fill(p, p.parts)
+    change(layout(project))
     setTool('select')
-    if (parts.some((a) => !a.hidden && outside(a, s.bed)))
+    if (project.parts.some((a) => !a.hidden && outside(a, s.bed)))
       setToast('The objects need more space. Try scaling them down.')
+    else if (moved) setToast(spill(moved, to, project))
+  }
+  // Switching plates is navigation, not an edit: it stays out of undo history.
+  const go = (i: number) => {
+    if (i === plate || !plates[i] || working) return
+    const next = switchPlate(p, i)
+    const ready = preview && !external ? sliced(next.parts) : undefined
+    lastProject.current = next
+    setProject(next)
+    setSelected(next.parts.find((q) => !q.hidden)?.id)
+    setTool('select')
+    setPopup('')
+    setPlaying(false)
+    setSolo(false)
+    setPreview(!!ready)
+    setLayer(ready?.layers.length ?? 1)
+  }
+  function plateAction(name: string) {
+    try {
+      if (name === 'Add Plate') change(layout(addPlate(p)))
+      else if (name === 'Duplicate Plate') change(layout(duplicatePlate(p, plate)))
+      else if (name === 'Delete Plate') change(layout(removePlate(p, plate)))
+      else if (name === 'Move Up' || name === 'Move Down')
+        change(layout(reorderPlate(p, plate, plate + (name === 'Move Up' ? -1 : 1))))
+      else return modal(name)
+      setSelected(lastProject.current.parts.find((q) => !q.hidden)?.id)
+      setTool('select')
+    } catch (e) {
+      setPopup('')
+      fail(e)
+    }
   }
   const prepare = () => {
     if (external) {
@@ -389,7 +476,7 @@ function App() {
     try {
       const r = await slice(triangles(p.parts, s.bed), s, setProgress, abort.signal)
       if (abort.signal.aborted) return
-      setResult(r)
+      setSlices((list) => [...list, { parts: p.parts, settings: s, result: r }])
       setLayer(r.layers.length)
       setPreview(true)
       setSolo(false)
@@ -401,6 +488,73 @@ function App() {
         job.current = null
         setWorking('')
       }
+    }
+  }
+  // One plate after another, so a phone never holds two kernels in memory.
+  const sliceAll = async () => {
+    if (working || gpuError || !loaded) return
+    const todo = plates
+      .map((q, i) => ({ ...q, i, state: plateState(q.parts, s.bed) }))
+      .filter((q) => q.state !== 'empty' && !sliced(q.parts))
+    const blocked = todo.find((q) => q.state === 'outside')
+    if (blocked) {
+      close()
+      go(blocked.i)
+      setToast(`Fit the objects on ${plateName(blocked, blocked.i)} to the bed before slicing.`)
+      return
+    }
+    const abort = new AbortController()
+    job.current = abort
+    // The progress card sits under a modal dialog, so step out of it while slicing.
+    close()
+    try {
+      for (const [n, q] of todo.entries()) {
+        setWorking(`Slicing ${plateName(q, q.i)} · ${n + 1} of ${todo.length}`)
+        setProgress(0)
+        const r = await slice(triangles(q.parts, s.bed), s, setProgress, abort.signal)
+        if (abort.signal.aborted) return
+        setSlices((list) => [...list, { parts: q.parts, settings: s, result: r }])
+      }
+      modal('All Plates')
+    } catch (e) {
+      if (!abort.signal.aborted) fail(e)
+    } finally {
+      if (job.current === abort) {
+        job.current = null
+        setWorking('')
+      }
+    }
+  }
+  const exportAll = async () => {
+    if (working) return
+    setWorking('Packing files')
+    try {
+      const files: Record<string, Uint8Array> = {}
+      const encoder = new TextEncoder()
+      for (const [i, q] of plates.entries()) {
+        let name = `${p.name} - ${plateName(q, i)}`.replace(/[/\\:*?"<>|]/g, '-')
+        if (Object.keys(files).some((f) => f.startsWith(name + '.'))) name += ` (${i + 1})`
+        const r = sliced(q.parts)
+        if (output === '3mf') {
+          if (plateState(q.parts, s.bed) !== 'empty')
+            files[name + '.3mf'] = new Uint8Array(await export3MF(triangles(q.parts)).arrayBuffer())
+        } else if (r?.gcode) files[name + '.gcode'] = encoder.encode(r.gcode)
+      }
+      // 3MF is compressed already. G-code shrinks to about a third.
+      const data = await new Promise<Uint8Array>((resolve, reject) =>
+        zip(files, { level: output === '3mf' ? 0 : 6 }, (error, out) =>
+          error ? reject(error) : resolve(out),
+        ),
+      )
+      download(
+        new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
+        p.name + ' plates.zip',
+      )
+      close()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setWorking('')
     }
   }
   const compare = () => {
@@ -541,6 +695,7 @@ function App() {
       if (k === 'l' && !e.altKey && !e.repeat) return modal('Project Library')
       if (k === 't' && !e.altKey && !e.repeat) return menu('themes')
       if (k === '?') modal('Workspace Guide')
+      if ((k === '[' || k === ']') && !external) go(plate + (k === '[' ? -1 : 1))
       if (k === 'f') home()
       if (k === '.') view.current?.focus()
       if (k === '+' || k === '=') view.current?.zoom(1.2)
@@ -617,7 +772,9 @@ function App() {
               <MenuItem
                 icon={FilePlus2}
                 label="New Project"
-                onClick={() => replace({ ...p, name: 'Untitled', parts: [] })}
+                onClick={() =>
+                  replace({ ...p, name: 'Untitled', parts: [], plates: undefined, active: undefined })
+                }
               />
               <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
               <MenuItem icon={FileCode2} label="Open G-Code…" onClick={openFile} />
@@ -649,6 +806,9 @@ function App() {
                 disabled={!part}
                 onClick={() => save('3mf')}
               />
+              {plates.length > 1 && (
+                <MenuItem icon={Layers3} label="All Plates" onClick={() => modal('All Plates')} />
+              )}
             </div>
           )}
         </div>
@@ -755,6 +915,16 @@ function App() {
               </button>
               {popup === 'actions' && <div className="floating menu pop action-menu">{actionItems}</div>}
             </div>
+          )}
+          {!external && !gpuError && (
+            <PlateBar
+              project={p}
+              sliced={sliced}
+              menu={popup === 'plates'}
+              toggle={() => menu('plates')}
+              go={go}
+              act={plateAction}
+            />
           )}
           <canvas
             className="cube"
@@ -1024,7 +1194,14 @@ function App() {
             {external ? (
               <GcodePanel view={external} paths={paths} setPaths={setPaths} layer={layer} open={openFile} />
             ) : show ? (
-              <PreviewInfo p={p} result={show} paths={paths} setPaths={setPaths} compare={compare} />
+              <PreviewInfo
+                p={p}
+                result={show}
+                paths={paths}
+                setPaths={setPaths}
+                compare={compare}
+                plate={plates.length > 1 ? `${plateTitle} · ${plate + 1} of ${plates.length}` : undefined}
+              />
             ) : (
               <Inspector project={p} change={change} compare={compare} />
             )}
@@ -1064,6 +1241,79 @@ function App() {
       {part && dialog === 'Auto Orient' && (
         <AutoOrient project={p} part={part} apply={(q) => applyParts([q])} close={close} />
       )}
+      {dialog === 'All Plates' && (
+        <PlateList
+          project={p}
+          sliced={sliced}
+          open={(i) => {
+            close()
+            go(i)
+          }}
+          sliceAll={sliceAll}
+          exportAll={exportAll}
+          close={close}
+        />
+      )}
+      {part && dialog === 'Make Copies' && (
+        <Copies
+          project={p}
+          part={part}
+          close={close}
+          apply={(next, added, moved, to) => {
+            change(layout(next), added[0]?.id)
+            setTool('select')
+            close()
+            setToast(
+              moved
+                ? spill(moved, to, next)
+                : added.length === 1
+                  ? 'One copy added.'
+                  : added.length + ' copies added.',
+            )
+          }}
+        />
+      )}
+      {part && dialog === 'Move to Plate' && (
+        <MoveToPlate
+          project={p}
+          part={part}
+          close={close}
+          move={(to) => {
+            try {
+              const next = movePart(p, part.id, to)
+              change(layout(next), next.parts.find((q) => !q.hidden)?.id)
+              setTool('select')
+              close()
+              setToast(`Moved to ${plateName(platesOf(next)[to], to)}.`)
+            } catch (e) {
+              close()
+              fail(e)
+            }
+          }}
+        />
+      )}
+      {dialog === 'Rename Plate' && (
+        <Dialog title={dialog} close={close}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              change(layout(renamePlate(p, plate, String(new FormData(e.currentTarget).get('title')))))
+              close()
+            }}
+          >
+            <input
+              aria-label="Plate name"
+              name="title"
+              defaultValue={plates[plate].name ?? ''}
+              placeholder={'Plate ' + (plate + 1)}
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              maxLength={60}
+            />
+            <button className="primary">Rename</button>
+          </form>
+        </Dialog>
+      )}
       {part && dialog === 'Cut' && <Cut project={p} part={part} apply={applyParts} close={close} />}
       {part && dialog === 'Split to Objects' && (
         <Split project={p} part={part} apply={applyParts} close={close} />
@@ -1082,8 +1332,7 @@ function App() {
             ))}
           </div>
           <p>
-            Open a sample on a fresh plate with your current printer and filament. Undo to return to this
-            plate.
+            Open a sample as a new project with your current printer and filament. Undo to return to this one.
           </p>
         </Dialog>
       )}
@@ -1129,6 +1378,7 @@ function App() {
               [House, 'Reset View', 'F'],
               [Palette, 'Themes', 'T'],
               [Archive, 'Project Library', 'L'],
+              [Layers3, 'Previous or Next Plate', '[ · ]'],
               [ScanSearch, 'Print Check', 'P'],
               [Orbit, 'Auto Orient', 'O'],
               [Ruler, 'Measure', 'D'],
@@ -1233,7 +1483,7 @@ function App() {
           <div className="floating progress">
             <LoaderCircle />
             <h3>{working}…</h3>
-            {working !== 'Importing' && (
+            {working !== 'Importing' && working !== 'Packing files' && (
               <>
                 {working !== 'Reading toolpaths' && (
                   <>
