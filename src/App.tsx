@@ -102,6 +102,7 @@ import { Workspace, type MeasurementPoint, type Tool, type View } from './scene'
 import { slice, type Settings, type SliceResult } from './engine'
 import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
 import { pack, unpack } from './io/serialize'
+import { exportGcode } from './io/exportGcode'
 import { samples, type Sample } from './models'
 import { MenuItem, IconButton, Dialog, Row } from './controls'
 import { Inspector, PreviewInfo } from './Inspector'
@@ -342,14 +343,17 @@ function App() {
     file.current?.click()
     close()
   }
-  const save = (ext: string) => {
+  // Every G-code file leaves through exportGcode, for one plate or all of them.
+  const plateGcode = (i: number) =>
+    exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })
+  const save = async (ext: string) => {
     close()
     try {
       const blob =
         ext === 'zplane'
           ? saveProject(pack(p))
           : ext === 'gcode'
-            ? new Blob([result!.gcode], { type: 'text/plain' })
+            ? new Blob([await plateGcode(plate)], { type: 'text/plain' })
             : ext === '3mf'
               ? export3MF(triangles(p.parts))
               : exportSTL(triangles(p.parts))
@@ -544,7 +548,7 @@ function App() {
         if (output === '3mf') {
           if (plateState(q.parts, s.bed) !== 'empty')
             files[name + '.3mf'] = new Uint8Array(await export3MF(triangles(q.parts)).arrayBuffer())
-        } else if (r?.gcode) files[name + '.gcode'] = encoder.encode(r.gcode)
+        } else if (r?.gcode) files[name + '.gcode'] = encoder.encode(await plateGcode(i))
       }
       // 3MF is compressed already. G-code shrinks to about a third.
       const data = await new Promise<Uint8Array>((resolve, reject) =>
