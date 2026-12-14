@@ -11,7 +11,7 @@ import {
   reorderPlate,
   switchPlate,
 } from '../plates'
-import { demo, initial, newPart } from '../project'
+import { demo, initial, newPart, type Project } from '../project'
 import { exportGcode } from './exportGcode'
 import { loadProject, saveProject } from './project'
 import { pack, unpack } from './serialize'
@@ -35,7 +35,7 @@ test('one plate keeps its actions in a version 1 project, sorted by height', asy
 })
 
 test('each plate keeps its own actions in a version 2 project', async () => {
-  let p = { ...demo(), actions: [pause] }
+  let p: Project = { ...demo(), actions: [pause] }
   p = addPlate(p, [newPart('Cube', new BoxGeometry(10, 10, 10))])
   p = { ...p, actions: [fan, color] }
   assert.deepEqual(

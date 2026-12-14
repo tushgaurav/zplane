@@ -182,8 +182,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
         const [, own, other] = actionTag.exec(raw)!
         const layer = layers.length + (level === undefined ? 1 : pending ? 2 : 1)
         actions.push({ layer, label: own?.trim() ?? actionLabels[other] })
-      }
-      else if (raw.includes('time')) reported = clock(estimate.exec(raw)?.[1] ?? '') || reported
+      } else if (raw.includes('time')) reported = clock(estimate.exec(raw)?.[1] ?? '') || reported
       else if (raw.includes('[g]'))
         grams ||= (weight.exec(raw)?.[1] ?? '').split(',').reduce((sum, n) => sum + (Number(n) || 0), 0)
       continue
