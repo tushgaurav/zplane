@@ -61,6 +61,7 @@ test('the K1 driver uploads, starts, pauses, resumes and cancels a print', async
   assert.equal(printing.file, 'Spur_Gear_-_Plate_1.gcode')
   assert.equal(printing.layers, 60)
   await assert.rejects(client.print('Spur Gear - Plate 1.gcode'), /busy/)
+  await assert.rejects(client.upload(file, 'Spur Gear - Plate 1.gcode'), /is printing/)
 
   await client.pause()
   await reach(['paused'])
@@ -93,4 +94,37 @@ test('the K1 driver reports a printer that is off as unreachable', async (t) => 
   })
   assert.equal(offline.reason, 'unreachable')
   await assert.rejects(client.files(), /Nothing answered/)
+})
+
+test('the K1 driver prints the exact file picked and never overwrites the one printing', async (t) => {
+  const sim = await startFakePrinter({
+    speed: 200,
+    tickMs: 20,
+    files: { 'Benchy PLA.gcode': gcode(400, 400), 'Benchy_PLA.gcode': gcode(5) },
+  })
+  t.after(() => sim.close())
+  const client = new CrealityClient({
+    id: 'k1',
+    name: 'K1',
+    kind: 'creality',
+    host: '127.0.0.1',
+    // Typing the stock socket port keeps uploads on the web server's port.
+    port: sim.k1.port,
+    added: 0,
+  })
+  t.after(() => client.close())
+  while (client.status.state === 'connecting') await new Promise((r) => setTimeout(r, 20))
+  // A name from Creality Print with a space in it starts that file, not its look-alike.
+  await client.print('Benchy PLA.gcode')
+  assert.equal(sim.state.file, 'Benchy PLA.gcode')
+  // The same name uploaded from Zplane lands on the look-alike and leaves this one alone.
+  const printing = sim.state.files.get('Benchy PLA.gcode')!.data.length
+  assert.equal(await client.upload(new Blob(['G28\n']), 'Benchy PLA.gcode'), 'Benchy_PLA.gcode')
+  assert.equal(sim.state.files.get('Benchy PLA.gcode')!.data.length, printing)
+  assert.equal(sim.state.files.get('Benchy_PLA.gcode')!.data.length, 4)
+  await assert.rejects(client.print('Benchy_PLA.gcode'), /busy/)
+  await client.pause()
+  // Right after a pause the K1 sits in state 0, which must not look idle.
+  assert.notEqual(client.status.state, 'idle')
+  await client.cancel().catch(() => {})
 })

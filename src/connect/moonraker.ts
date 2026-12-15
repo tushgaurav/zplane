@@ -1,5 +1,5 @@
 import { BaseClient } from './base'
-import { baseUrl, requestJson, uploadForm } from './net'
+import { baseUrl, plainSocketAllowed, request, requestJson, securePage, uploadForm } from './net'
 import {
   ConnectError,
   type Device,
@@ -127,6 +127,7 @@ export class MoonrakerClient extends BaseClient {
   private chamber?: string
   private objectsKnown = false
   private failures = 0
+  private turn = 0
 
   constructor(device: Device) {
     super(device)
@@ -150,6 +151,8 @@ export class MoonrakerClient extends BaseClient {
   private async poll() {
     clearTimeout(this.timer)
     if (this.closed) return
+    // A command starts a poll of its own. Only the newest one may report.
+    const turn = ++this.turn
     try {
       const info = (await this.get<PrinterInfo>('/printer/info')).result
       if (info.state === 'ready' && !this.objectsKnown) {
@@ -165,16 +168,26 @@ export class MoonrakerClient extends BaseClient {
         status = (await this.get<Query>('/printer/objects/query?' + query)).result.status
       } else this.objectsKnown = false
       this.failures = 0
+      if (this.closed || turn !== this.turn) return
       this.replace({ ...moonrakerStatus(info, status, this.chamber), updated: Date.now() })
     } catch (error) {
-      if (this.closed) return
-      // One dropped poll on Wi-Fi isn't worth flashing the printer offline.
-      if (++this.failures > 1 || this.status.state === 'connecting') {
-        const e = error instanceof ConnectError ? error : new ConnectError('unreachable', String(error))
+      if (this.closed || turn !== this.turn) return
+      const e = error instanceof ConnectError ? error : new ConnectError('unreachable', String(error))
+      if (e.reason === 'busy') {
+        // Moonraker is up but Klipper isn't connected to it.
+        this.failures = 0
+        this.objectsKnown = false
+        this.replace({
+          state: 'error',
+          message: 'Klipper isn’t connected to Moonraker. ' + e.message,
+          updated: Date.now(),
+        })
+      } else if (++this.failures > 1 || this.status.state === 'connecting') {
+        // One dropped poll on Wi-Fi isn't worth flashing the printer offline.
         this.emit({ ...lapsed, state: 'offline', reason: e.reason, message: e.message })
       }
     }
-    if (this.closed) return
+    if (this.closed || turn !== this.turn) return
     const busy = this.status.state === 'printing' || this.status.state === 'paused'
     // A command can start a poll while another is waiting. Keep only one timer.
     clearTimeout(this.timer)
@@ -182,13 +195,37 @@ export class MoonrakerClient extends BaseClient {
   }
 
   async upload(file: Blob, name: string, options: UploadOptions = {}) {
+    const { state, file: printing } = this.status
+    if ((state === 'printing' || state === 'paused') && printing === name)
+      throw new ConnectError(
+        'busy',
+        `The printer is printing ${name}. Rename the project, or wait for the print to end.`,
+      )
     const form = new FormData()
     form.append('root', 'gcodes')
     form.append('file', file, name)
-    const reply = await uploadForm(this.url('/server/files/upload'), form, {
-      ...options,
-      headers: this.headers,
-    })
+    const url = this.url('/server/files/upload')
+    // XHR reports progress but can't say where a request goes, so on an HTTPS page Chrome
+    // only lets it reach IP addresses and .local names. Other names upload through fetch.
+    const reply =
+      securePage() && !plainSocketAllowed(this.device.host)
+        ? await (
+            await request(url, {
+              method: 'POST',
+              body: form,
+              headers: this.headers,
+              signal: options.signal,
+              timeout: 15 * 60_000,
+            }).then(async (r) => {
+              if (!r.ok)
+                throw new ConnectError(
+                  r.status === 401 ? 'refused' : 'protocol',
+                  `Upload failed: ${r.status}`,
+                )
+              return r
+            })
+          ).text()
+        : await uploadForm(url, form, { ...options, headers: this.headers })
     void this.poll()
     try {
       const parsed = JSON.parse(reply)

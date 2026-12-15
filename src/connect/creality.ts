@@ -47,8 +47,9 @@ const firmwareOf = (modelVersion: unknown) =>
   typeof modelVersion === 'string' ? modelVersion.match(/DWIN sw ver:\s*([^;]+);/)?.[1]?.trim() : undefined
 
 /** Turns the printer's merged status object into a device status. Follows Creality
- * Print's state codes and the transitions K1 printers are seen to go through. */
-export function crealityStatus(raw: Raw): Omit<DeviceStatus, 'updated'> {
+ * Print's state codes and the transitions K1 printers are seen to go through.
+ * `transition` is set for a while after Zplane sends a pause, resume or stop. */
+export function crealityStatus(raw: Raw, transition = false): Omit<DeviceStatus, 'updated'> {
   const state = num(raw.state) ?? 0
   const path = typeof raw.printFileName === 'string' ? raw.printFileName : ''
   const file = path.split('/').pop() || undefined
@@ -105,8 +106,9 @@ export function crealityStatus(raw: Raw): Omit<DeviceStatus, 'updated'> {
   } else if (file && state === 8) {
     status.state = 'busy'
     status.message = 'Resuming'
-  } else if (file && state === 0 && num(raw.deviceState) === 1) {
-    // K1 printers pass through 0 on their way to paused, printing or stopped.
+  } else if (file && state === 0 && (num(raw.deviceState) === 1 || transition)) {
+    // K1 printers pass through 0 on their way to paused, printing or stopped, and may
+    // drop deviceState meanwhile, so a pause, resume or stop just sent counts too.
     status.state = 'busy'
     status.message = 'Working'
   } else if (state === 2) status.state = 'finished'
@@ -161,18 +163,25 @@ export class CrealityClient extends BaseClient {
   private list?: Listed[]
   private waiting = new Set<(files: Listed[] | ConnectError) => void>()
   private starting = false
+  /** Until this time a K1 in state 0 is still carrying out a pause, resume or stop. */
+  private transitionUntil = 0
+  private transitionTimer?: ReturnType<typeof setTimeout>
 
   constructor(device: Device) {
     super(device)
     this.open()
   }
 
-  /** A custom port means a proxy or simulator that serves HTTP and the WebSocket together. */
+  /** A custom port means a proxy or simulator that serves HTTP and the WebSocket together.
+   * Port 9999 typed into the address is the stock socket, with uploads still on 80. */
+  private get custom() {
+    return this.device.port && this.device.port !== crealityPort ? this.device.port : undefined
+  }
   private get wsUrl() {
-    return `ws://${urlHost(this.device.host)}:${this.device.port ?? crealityPort}/`
+    return `ws://${urlHost(this.device.host)}:${this.custom ?? crealityPort}/`
   }
   private get httpUrl() {
-    return `http://${urlHost(this.device.host)}${this.device.port ? ':' + this.device.port : ''}`
+    return `http://${urlHost(this.device.host)}${this.custom ? ':' + this.custom : ''}`
   }
 
   private open() {
@@ -242,11 +251,15 @@ export class CrealityClient extends BaseClient {
       await request(this.httpUrl + '/info', { mode: 'no-cors', timeout: 4000 })
     } catch (error) {
       if (!(error instanceof ConnectError)) return new ConnectError('unreachable', String(error))
+      if (error.reason === 'unreachable')
+        return new ConnectError('unreachable', 'Nothing answered at this address.')
       if (error.reason !== 'cors') return error
     }
-    // The web server answered but the WebSocket didn't connect.
-    if (securePage()) {
-      const version = chromium()
+    // The web server answered but the WebSocket didn't connect. Chrome 147 and newer
+    // allow ws:// to IP addresses and .local names once HTTP got through, so then the
+    // socket itself is down, for example while the printer is still starting.
+    const version = chromium()
+    if (securePage() && !(version >= 147 && plainSocketAllowed(this.device.host))) {
       const message =
         version && version < 147
           ? `Chrome ${version} can’t open the printer’s ws:// connection from an HTTPS page. Chrome 147 and newer can.`
@@ -257,7 +270,7 @@ export class CrealityClient extends BaseClient {
     }
     return new ConnectError(
       'unreachable',
-      `The printer answered at ${this.device.host}, but not on port ${this.device.port ?? crealityPort}. Is it on stock Creality firmware?`,
+      `The printer answered at ${this.device.host}, but not on port ${this.custom ?? crealityPort}. It may still be starting, or not be on stock Creality firmware.`,
     )
   }
 
@@ -269,8 +282,15 @@ export class CrealityClient extends BaseClient {
 
   private watch() {
     const quiet = Date.now() - this.heard
-    if (quiet > deadMs) this.socket?.close()
-    else if (quiet > quietMs) this.send({ method: 'get', params: { ReqPrinterPara: 1 } })
+    if (quiet > deadMs) {
+      // A vanished printer can leave close() waiting a minute for its handshake. Drop the
+      // socket and connect again, which goes offline quickly if nothing answers.
+      const socket = this.socket
+      this.socket = undefined
+      this.stopTimers()
+      socket?.close()
+      this.open()
+    } else if (quiet > quietMs) this.send({ method: 'get', params: { ReqPrinterPara: 1 } })
   }
 
   private stopTimers() {
@@ -284,9 +304,24 @@ export class CrealityClient extends BaseClient {
     return true
   }
 
-  private command(params: Raw) {
+  /** Sends a command once the socket is open, since the K1 closes it after a print
+   * starts and the K1 SE after a reply. */
+  private async command(params: Raw) {
+    await this.ready()
     if (!this.send({ method: 'set', params }))
       throw new ConnectError('unreachable', 'Not connected to the printer.')
+  }
+
+  /** Marks the next 45 seconds as a K1 working through a pause, resume or stop. */
+  private transition() {
+    this.transitionUntil = Date.now() + 45000
+    clearTimeout(this.transitionTimer)
+    this.transitionTimer = setTimeout(() => this.update(), 45100)
+  }
+
+  private update() {
+    if (!('state' in this.raw) && !('nozzleTemp' in this.raw)) return
+    this.replace({ ...crealityStatus(this.raw, Date.now() < this.transitionUntil), updated: Date.now() })
   }
 
   private receive(data: unknown) {
@@ -310,8 +345,7 @@ export class CrealityClient extends BaseClient {
     }
     // The first message is a full status. Later ones hold only the keys that changed.
     Object.assign(this.raw, m)
-    if (!('state' in this.raw) && !('nozzleTemp' in this.raw)) return
-    this.replace({ ...crealityStatus(this.raw), updated: Date.now() })
+    this.update()
   }
 
   /** Waits for a socket that is open, or fails after `ms`. */
@@ -351,7 +385,16 @@ export class CrealityClient extends BaseClient {
 
   async upload(file: Blob, name: string, options: UploadOptions = {}) {
     const remote = remoteName(name)
+    const { state, file: printing } = this.status
+    if ((state === 'printing' || state === 'paused' || state === 'busy') && printing === remote)
+      throw new ConnectError(
+        'busy',
+        `The printer is printing ${remote}. Rename the project, or wait for the print to end.`,
+      )
     await this.ready()
+    // The upload's reply can't be read, so an older file under the same name must not
+    // count as this one arriving.
+    const before = (await this.fetchList().catch(() => [])).find((f) => f.name === remote)
     const form = new FormData()
     form.append('file', new File([file], remote, { type: 'application/octet-stream' }))
     // The reply can't be read without CORS headers, and asking for upload progress
@@ -368,7 +411,8 @@ export class CrealityClient extends BaseClient {
     for (let attempt = 0; attempt < 8; attempt++) {
       options.signal?.throwIfAborted()
       const found = (await this.fetchList().catch(() => [])).find((f) => f.name === remote)
-      if (found && Math.abs((found.size ?? 0) - file.size) <= 1024) return remote
+      const fresh = !before || found?.modified !== before.modified || found?.size !== before.size
+      if (found && found.size === file.size && fresh) return remote
       await new Promise((r) => setTimeout(r, 1000))
     }
     throw new ConnectError(
@@ -378,22 +422,31 @@ export class CrealityClient extends BaseClient {
   }
 
   async print(name: string) {
-    const remote = remoteName(name)
-    if (this.status.state === 'printing' || this.status.state === 'paused' || this.status.state === 'busy')
+    const { state } = this.status
+    if (this.starting || state === 'printing' || state === 'paused' || state === 'busy')
       throw new ConnectError('busy', 'The printer is busy with another print.')
-    const find = (list?: Listed[]) => list?.find((f) => f.name === remote)
-    const listed = find(this.list) ?? find(await this.fetchList().catch(() => undefined))
-    const path = listed?.path ?? `${gcodeFolder}/${remote}`
     this.starting = true
     try {
+      // Files from Creality Print keep their spaces, files from Zplane don't. Use the
+      // exact name listed, and only then the name an upload would have given it.
+      const exact = (list?: Listed[]) => list?.find((f) => f.name === name)
+      let listed = exact(this.list)
+      if (!listed) {
+        const fresh = await this.fetchList().catch(() => undefined)
+        listed = exact(fresh) ?? fresh?.find((f) => f.name === remoteName(name))
+      }
+      const target = listed?.name ?? remoteName(name)
       // Creality Print sends enableSelfTest 0 unless calibration is ticked.
-      this.command({ opGcodeFile: 'printprt:' + path, enableSelfTest: 0 })
+      await this.command({
+        opGcodeFile: 'printprt:' + (listed?.path ?? `${gcodeFolder}/${target}`),
+        enableSelfTest: 0,
+      })
       const end = Date.now() + 20000
       while (Date.now() < end) {
         await new Promise((r) => setTimeout(r, 250))
         const s = this.status
         if (this.closed) return
-        if (s.file === remote && (s.state === 'printing' || s.state === 'busy')) return
+        if (s.file === target && (s.state === 'printing' || s.state === 'busy')) return
         if (s.state === 'error')
           throw new ConnectError('refused', s.message ?? 'The printer refused the print.')
       }
@@ -404,22 +457,29 @@ export class CrealityClient extends BaseClient {
   }
 
   async pause() {
-    this.command({ pause: 1 })
+    await this.command({ pause: 1 })
+    this.transition()
   }
   async resume() {
-    this.command({ pause: 0 })
+    await this.command({ pause: 0 })
+    this.transition()
   }
   async cancel() {
-    // A stop sent while a K1 is still resuming can leave it stuck until a restart.
-    if (this.status.state === 'busy' && num(this.raw.state) === 0)
+    const { state, file } = this.status
+    // A stop sent while a K1 is still pausing or resuming can leave it stuck until a restart.
+    if (state === 'busy')
       throw new ConnectError('busy', 'Wait for the printer to finish what it is doing, then cancel.')
-    this.command({ stop: 1 })
+    if (state !== 'printing' && state !== 'paused' && !(state === 'error' && file))
+      throw new ConnectError('busy', 'There is no print to cancel.')
+    await this.command({ stop: 1 })
+    this.transition()
   }
 
   close() {
     super.close()
     clearTimeout(this.retry)
     clearTimeout(this.limit)
+    clearTimeout(this.transitionTimer)
     this.stopTimers()
     this.settle(new ConnectError('unreachable', 'The connection was closed.'))
     const socket = this.socket

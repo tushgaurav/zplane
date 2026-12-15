@@ -101,7 +101,9 @@ export function SendToPrinter({
           {w}
         </p>
       ))}
-      {status?.state === 'offline' ? (
+      {transfer ? (
+        <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
+      ) : status?.state === 'offline' ? (
         <>
           <p className="caution">{helpFor(status.reason, device).title}.</p>
           <div className="device-buttons">
@@ -114,8 +116,6 @@ export function SendToPrinter({
             </button>
           </div>
         </>
-      ) : transfer ? (
-        <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
       ) : (
         <div className="device-buttons">
           <button className="secondary" disabled={!client || !online(status)} onClick={() => go(false)}>

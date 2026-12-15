@@ -577,6 +577,10 @@ function Dashboard({
         <Waiting device={device} retry={retry} />
       ) : status.state === 'offline' ? (
         <section className="device-card">
+          {/* An upload already under way keeps its progress and Cancel while the link is down. */}
+          {transfers.transfer?.device === device.id && (
+            <TransferStatus transfer={transfers.transfer} name={device.name} cancel={transfers.cancel} />
+          )}
           <ConnectionHelp device={device} reason={status.reason} message={status.message} retry={retry} />
         </section>
       ) : (

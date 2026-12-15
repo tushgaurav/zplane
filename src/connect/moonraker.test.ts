@@ -123,3 +123,23 @@ test('the Moonraker client polls status, sends commands and reports an unreachab
   client.close()
   assert.ok(seen.length >= 2)
 })
+
+test('Moonraker without Klipper shows as an error, not an unreachable printer', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { error: { code: 503, message: 'Klippy Disconnected' } },
+      { status: 503, statusText: 'Service Unavailable' },
+    ),
+  )
+  const client = new MoonrakerClient({
+    id: 'v',
+    name: 'Voron',
+    kind: 'moonraker',
+    host: '10.0.0.9',
+    added: 0,
+  })
+  t.after(() => client.close())
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(client.status.state, 'error')
+  assert.match(client.status.message!, /Klippy Disconnected/)
+})

@@ -27,6 +27,7 @@ test('saved network printers drop damaged entries and keep known fields', () => 
     { id: 'a', name: 'K1', kind: 'creality', host: '192.168.1.40', added: 5, port: 9999, extra: 1 },
     { id: 'a', name: 'Duplicate', kind: 'creality', host: '192.168.1.41', added: 6 },
     { id: 'b', name: 'Voron', kind: 'moonraker', host: 'voron.local', apiKey: 'abc', port: 70000 },
+    { id: 'e', name: 'IPv6', kind: 'moonraker', host: 'fd00::5', added: 2 },
     { id: 'c', name: 'Bad', kind: 'telnet', host: '192.168.1.42' },
     { id: 'd', name: 'Bad host', kind: 'moonraker', host: 'http://x' },
     null,
@@ -34,6 +35,7 @@ test('saved network printers drop damaged entries and keep known fields', () => 
   assert.deepEqual(devices, [
     { id: 'a', name: 'K1', kind: 'creality', host: '192.168.1.40', added: 5, port: 9999 },
     { id: 'b', name: 'Voron', kind: 'moonraker', host: 'voron.local', added: 0, apiKey: 'abc' },
+    { id: 'e', name: 'IPv6', kind: 'moonraker', host: 'fd00::5', added: 2 },
   ])
   assert.deepEqual(parseDevices({}), [])
 })

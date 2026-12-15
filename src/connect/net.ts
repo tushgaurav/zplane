@@ -61,6 +61,7 @@ export async function explainFailure(
   url: string,
   error: unknown,
   signal?: AbortSignal | null,
+  opaque = false,
 ): Promise<Error> {
   if (error instanceof ConnectError) return error
   // A caller's own cancellation stays an AbortError so the UI can ignore it.
@@ -71,6 +72,16 @@ export async function explainFailure(
   // Chrome reports 'denied' on every plain-HTTP page, so only an HTTPS page can trust it.
   if (securePage() && (await networkPermission(new URL(url).hostname)) === 'denied')
     return new ConnectError('blocked', 'The browser blocked access to the local network.')
+  // An opaque request never fails for CORS, so it failed on the way: an address with
+  // nothing behind it, or a connection that dropped part way.
+  if (opaque) {
+    if (securePage() && url.startsWith('http:') && !localNetworkSupported())
+      return new ConnectError(
+        'mixed-content',
+        'This browser does not allow an HTTPS page to reach http:// addresses.',
+      )
+    return new ConnectError('unreachable', 'The printer didn’t answer, or the connection dropped.')
+  }
   try {
     await fetch(url, localInit(url, { mode: 'no-cors', signal: AbortSignal.timeout(4000) }))
     return new ConnectError('cors', 'The printer answered but does not allow requests from this page.')
@@ -127,7 +138,7 @@ export async function request(url: string, init: Init = {}) {
   try {
     response = await fetch(url, localInit(url, { ...rest, signal }))
   } catch (error) {
-    throw await explainFailure(url, error, rest.signal)
+    throw await explainFailure(url, error, rest.signal, rest.mode === 'no-cors')
   }
   return response
 }
@@ -144,7 +155,13 @@ export async function requestJson<T>(url: string, init: Init = {}): Promise<T> {
     } catch {
       // Not JSON. Keep the text.
     }
-    const reason = response.status === 401 || response.status === 403 ? 'refused' : 'protocol'
+    // Moonraker answers 503 while Klipper isn't connected to it.
+    const reason =
+      response.status === 401 || response.status === 403
+        ? 'refused'
+        : response.status === 503 || response.status === 409
+          ? 'busy'
+          : 'protocol'
     throw new ConnectError(
       reason,
       `${response.status} ${response.statusText}${message ? ': ' + message : ''}`,

@@ -63,6 +63,11 @@ test('K1 state codes and transitions map to device states', () => {
   assert.equal(at({ state: 5 }).state, 'paused')
   assert.equal(at({ state: 0 }).state, 'busy', 'K1 passes through 0 while pausing or resuming')
   assert.equal(at({ state: 0, deviceState: 0 }).state, 'idle')
+  assert.equal(
+    crealityStatus({ ...idle, ...job, state: 0, deviceState: 0 }, true).state,
+    'busy',
+    'a pause, resume or stop just sent keeps state 0 busy',
+  )
   assert.equal(at({ state: 7 }).state, 'busy')
   assert.equal(at({ state: 4 }).state, 'cancelled')
   assert.equal(at({ state: 3 }).state, 'error')

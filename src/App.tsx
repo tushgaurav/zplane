@@ -801,9 +801,11 @@ function App() {
       )
         return
       const k = e.key.toLowerCase()
-      // Workspace shortcuts would act on a plate the Device page hides. Saving still works.
+      // Workspace shortcuts would act on a plate the Device page hides. Saving and
+      // stopping a slice started from the page still work.
       if (devicePage) {
-        if ((e.metaKey || e.ctrlKey) && k === 's') {
+        if (k === 'escape' && working) job.current?.abort()
+        else if ((e.metaKey || e.ctrlKey) && k === 's' && !working) {
           e.preventDefault()
           save('zplane')
         }
