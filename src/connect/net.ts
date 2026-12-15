@@ -9,33 +9,43 @@ export function baseUrl(device: Device, port: number, scheme = 'http') {
 /** True when this page is served over HTTPS, so http:// and ws:// addresses count as mixed content. */
 export const securePage = () => typeof location !== 'undefined' && location.protocol === 'https:'
 
-/** True for loopback, private and link-local IP literals and .local names. */
-export function localHost(host: string) {
-  const h = host.toLowerCase()
-  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home.arpa')) return true
+export type AddressSpace = 'loopback' | 'local' | 'public'
+
+/** Where a printer address points, as Chrome's Local Network Access sorts it. Any name
+ * that isn't a public IP literal is taken as local: people type printer addresses. */
+export function addressSpace(host: string): AddressSpace {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '')
+  if (h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127\./.test(h)) return 'loopback'
   const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
   if (v4) {
     const [a, b] = [Number(v4[1]), Number(v4[2])]
-    return (
+    const local =
       a === 10 ||
-      a === 127 ||
       (a === 172 && b >= 16 && b < 32) ||
       (a === 192 && b === 168) ||
-      (a === 169 && b === 254)
-    )
+      (a === 169 && b === 254) ||
+      (a === 100 && b >= 64 && b < 128)
+    return local ? 'local' : 'public'
   }
-  return h === '::1' || /^f[cd]/.test(h) || /^fe[89ab]/.test(h)
+  if (h.includes(':')) return /^f[cd]|^fe[89ab]/.test(h) ? 'local' : 'public'
+  return 'local'
+}
+
+/** True for addresses Chrome lets an HTTPS page open over ws:// once local network
+ * access is allowed: private IP literals and .local names. Other names stay blocked. */
+export const plainSocketAllowed = (host: string) => {
+  const h = host.toLowerCase()
+  return h.endsWith('.local') || /^[\d.]+$/.test(h) || h.includes(':') || addressSpace(h) === 'loopback'
 }
 
 type Init = RequestInit & { timeout?: number }
 
 /** Chrome's Local Network Access lets an HTTPS page reach http:// on the local network
- * once the user allows it, but only when the request says where it is going. */
+ * once the user allows it. Saying where the request goes also covers names like
+ * printer.lan, which Chrome can't place before it resolves them. */
 function localInit(url: string, init: RequestInit): RequestInit {
-  const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
-  if (!localHost(host)) return init
-  const space = host === 'localhost' || host === '127.0.0.1' || host === '::1' ? 'loopback' : 'local'
-  return { ...init, targetAddressSpace: space } as RequestInit
+  const space = addressSpace(new URL(url).hostname)
+  return space === 'public' ? init : ({ ...init, targetAddressSpace: space } as RequestInit)
 }
 
 /** Combines a caller's signal with a timeout. */
@@ -58,7 +68,8 @@ export async function explainFailure(
     return signal.reason instanceof Error ? signal.reason : new DOMException('Cancelled', 'AbortError')
   if (error instanceof DOMException && error.name === 'TimeoutError')
     return new ConnectError('timeout', 'The printer did not answer in time.')
-  if (securePage() && url.startsWith('http:') && !(await localNetworkAllowed()))
+  // Chrome reports 'denied' on every plain-HTTP page, so only an HTTPS page can trust it.
+  if (securePage() && (await networkPermission(new URL(url).hostname)) === 'denied')
     return new ConnectError('blocked', 'The browser blocked access to the local network.')
   try {
     await fetch(url, localInit(url, { mode: 'no-cors', signal: AbortSignal.timeout(4000) }))
@@ -73,17 +84,34 @@ export async function explainFailure(
   }
 }
 
-/** False when the person denied Local Network Access for this site. */
-async function localNetworkAllowed() {
-  for (const name of ['local-network-access', 'local-network']) {
+/** The page's Local Network Access permission for a host: granted, prompt or denied.
+ * Undefined in browsers without it. Chrome 145 split the permission in two and kept
+ * the old name as an alias. */
+export async function networkPermission(host: string): Promise<PermissionState | undefined> {
+  if (typeof navigator === 'undefined' || !navigator.permissions) return undefined
+  const names =
+    addressSpace(host) === 'loopback'
+      ? ['loopback-network', 'local-network-access']
+      : ['local-network', 'local-network-access']
+  for (const name of names) {
     try {
-      const status = await navigator.permissions.query({ name } as unknown as PermissionDescriptor)
-      return status.state !== 'denied'
+      return (await navigator.permissions.query({ name } as unknown as PermissionDescriptor)).state
     } catch {
       // This browser doesn't know that permission name.
     }
   }
-  return true
+  return undefined
+}
+
+/** The Chromium major version, or 0 in other engines. */
+export function chromium() {
+  if (typeof navigator === 'undefined') return 0
+  const brands = (
+    navigator as Navigator & { userAgentData?: { brands: { brand: string; version: string }[] } }
+  ).userAgentData?.brands
+  const brand = brands?.find((b) => b.brand === 'Chromium')
+  if (brand) return Number(brand.version) || 0
+  return Number(navigator.userAgent.match(/(?:Chrome|Chromium)\/(\d+)/)?.[1] ?? 0)
 }
 
 /** Chrome 142 and newer let HTTPS pages reach the local network after a permission prompt. */

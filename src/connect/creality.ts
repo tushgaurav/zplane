@@ -1,5 +1,5 @@
 import { BaseClient } from './base'
-import { request, securePage } from './net'
+import { chromium, networkPermission, plainSocketAllowed, request, securePage } from './net'
 import { urlHost } from './store'
 import { ConnectError, type Device, type DeviceStatus, type RemoteFile, type UploadOptions } from './types'
 
@@ -148,6 +148,7 @@ export class CrealityClient extends BaseClient {
   private raw: Raw = {}
   private timers: ReturnType<typeof setTimeout>[] = []
   private retry?: ReturnType<typeof setTimeout>
+  private limit?: ReturnType<typeof setTimeout>
   private heard = 0
   private failures = 0
   private list?: Listed[]
@@ -181,8 +182,17 @@ export class CrealityClient extends BaseClient {
     }
     this.socket = socket
     let opened = false
+    // An address that drops packets leaves a socket waiting for a minute or more. Give
+    // up sooner, unless Chrome is waiting for the person to answer its permission prompt.
+    void networkPermission(this.device.host).then((state) => {
+      if (opened || this.socket !== socket) return
+      const ms = securePage() && state === 'prompt' ? 60000 : 12000
+      clearTimeout(this.limit)
+      this.limit = setTimeout(() => this.socket === socket && socket.close(), ms)
+    })
     socket.onopen = () => {
       opened = true
+      clearTimeout(this.limit)
       this.failures = 0
       this.heard = Date.now()
       this.timers.push(
@@ -224,14 +234,20 @@ export class CrealityClient extends BaseClient {
     try {
       await request(this.httpUrl + '/info', { mode: 'no-cors', timeout: 4000 })
     } catch (error) {
-      if (error instanceof ConnectError && error.reason !== 'cors') return error
+      if (!(error instanceof ConnectError)) return new ConnectError('unreachable', String(error))
+      if (error.reason !== 'cors') return error
     }
     // The web server answered but the WebSocket didn't connect.
-    if (securePage())
-      return new ConnectError(
-        'mixed-content',
-        'The printer answered, but the browser blocked its ws:// connection.',
-      )
+    if (securePage()) {
+      const version = chromium()
+      const message =
+        version && version < 147
+          ? `Chrome ${version} can’t open the printer’s ws:// connection from an HTTPS page. Chrome 147 and newer can.`
+          : !plainSocketAllowed(this.device.host)
+            ? 'The browser only opens ws:// connections to IP addresses and .local names. Use the printer’s IP address.'
+            : 'The printer answered, but the browser blocked its ws:// connection.'
+      return new ConnectError('mixed-content', message)
+    }
     return new ConnectError(
       'unreachable',
       `The printer answered at ${this.device.host}, but not on port ${this.device.port ?? crealityPort}. Is it on stock Creality firmware?`,
@@ -392,6 +408,7 @@ export class CrealityClient extends BaseClient {
   close() {
     super.close()
     clearTimeout(this.retry)
+    clearTimeout(this.limit)
     this.stopTimers()
     this.settle(new ConnectError('unreachable', 'The connection was closed.'))
     const socket = this.socket
