@@ -267,7 +267,7 @@ function FeatureBreakdown({
               : '')
           : `Times come from Zplane’s motion model of the G-code, ${
               result.modelSeconds
-                ? `scaled by ${fmt((result.seconds / result.modelSeconds - 1) * 100, 1)}% `
+                ? `scaled ${result.seconds < result.modelSeconds ? 'down' : 'up'} ${fmt(Math.abs(result.seconds / result.modelSeconds - 1) * 100, 1)}% `
                 : ''
             }to match the slicer’s estimate. Heating and homing are not included.`}
       </p>

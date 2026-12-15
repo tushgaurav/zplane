@@ -37,7 +37,7 @@ export function MachineExportNote({ settings: s }: { settings: Settings }) {
         This file uses custom {parts.join(' and ')} G-code{' '}
         {fromBrowser
           ? 'from the printer saved in this browser'
-          : 'from the opened project file, not from this browser'}
+          : 'from this project’s printer, which is not saved in this browser'}
         .{s.machine?.start !== undefined && ' Zplane adds G90, M83 and G92 E0 after the start block.'} Check
         homing, heating and any purge line before printing.
       </p>

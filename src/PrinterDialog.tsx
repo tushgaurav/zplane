@@ -409,7 +409,7 @@ export function PrinterDialog({
       )}
       {choice.source === 'project' && (
         <p className="caution">
-          This printer came from the opened project file and is not saved in this browser.{' '}
+          This printer is stored in the project and is not saved in this browser.{' '}
           <button
             className="link"
             onClick={() =>
