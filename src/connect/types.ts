@@ -104,8 +104,9 @@ export interface DeviceClient {
   readonly status: DeviceStatus
   /** Calls `listener` on every change. Returns a function that removes it. */
   subscribe(listener: (status: DeviceStatus) => void): () => void
-  /** Copies a G-code file to the printer's storage under `name`. */
-  upload(file: Blob, name: string, options?: UploadOptions): Promise<void>
+  /** Copies a G-code file to the printer's storage. Resolves with the name the printer
+   * stored it under, which can differ from `name` when the firmware limits characters. */
+  upload(file: Blob, name: string, options?: UploadOptions): Promise<string>
   /** Starts printing a file already on the printer. */
   print(name: string): Promise<void>
   pause(): Promise<void>

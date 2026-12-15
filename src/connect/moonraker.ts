@@ -185,8 +185,19 @@ export class MoonrakerClient extends BaseClient {
     const form = new FormData()
     form.append('root', 'gcodes')
     form.append('file', file, name)
-    await uploadForm(this.url('/server/files/upload'), form, { ...options, headers: this.headers })
+    const reply = await uploadForm(this.url('/server/files/upload'), form, {
+      ...options,
+      headers: this.headers,
+    })
     void this.poll()
+    try {
+      const parsed = JSON.parse(reply)
+      const path = (parsed.result ?? parsed)?.item?.path
+      if (typeof path === 'string' && path) return path
+    } catch {
+      // Older Moonraker versions answer with less. The name sent is the name stored.
+    }
+    return name
   }
   print(name: string) {
     return this.post('/printer/print/start?filename=' + encodeURIComponent(name))

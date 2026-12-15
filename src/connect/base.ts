@@ -33,7 +33,7 @@ export abstract class BaseClient implements DeviceClient {
     this.listeners.clear()
   }
 
-  abstract upload(file: Blob, name: string, options?: UploadOptions): Promise<void>
+  abstract upload(file: Blob, name: string, options?: UploadOptions): Promise<string>
   abstract print(name: string): Promise<void>
   abstract pause(): Promise<void>
   abstract resume(): Promise<void>

@@ -361,7 +361,7 @@ export class CrealityClient extends BaseClient {
     for (let attempt = 0; attempt < 8; attempt++) {
       options.signal?.throwIfAborted()
       const found = (await this.fetchList().catch(() => [])).find((f) => f.name === remote)
-      if (found && Math.abs((found.size ?? 0) - file.size) <= 1024) return
+      if (found && Math.abs((found.size ?? 0) - file.size) <= 1024) return remote
       await new Promise((r) => setTimeout(r, 1000))
     }
     throw new ConnectError(
