@@ -165,13 +165,13 @@ export class MoonrakerClient extends BaseClient {
         status = (await this.get<Query>('/printer/objects/query?' + query)).result.status
       } else this.objectsKnown = false
       this.failures = 0
-      this.emit({ ...clear, ...moonrakerStatus(info, status, this.chamber), updated: Date.now() })
+      this.replace({ ...moonrakerStatus(info, status, this.chamber), updated: Date.now() })
     } catch (error) {
       if (this.closed) return
       // One dropped poll on Wi-Fi isn't worth flashing the printer offline.
       if (++this.failures > 1 || this.status.state === 'connecting') {
         const e = error instanceof ConnectError ? error : new ConnectError('unreachable', String(error))
-        this.emit({ ...clear, state: 'offline', reason: e.reason, message: e.message })
+        this.emit({ ...lapsed, state: 'offline', reason: e.reason, message: e.message })
       }
     }
     if (this.closed) return
@@ -213,10 +213,8 @@ export class MoonrakerClient extends BaseClient {
   }
 }
 
-// Fields that belong to one snapshot only, cleared before each new one is merged in.
-const clear: Partial<DeviceStatus> = {
-  message: undefined,
-  reason: undefined,
+// An offline printer keeps its last temperatures on screen but not a job it can't vouch for.
+const lapsed: Partial<DeviceStatus> = {
   file: undefined,
   progress: undefined,
   elapsed: undefined,

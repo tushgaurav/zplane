@@ -21,6 +21,13 @@ export abstract class BaseClient implements DeviceClient {
     for (const listener of [...this.listeners]) listener(this.status)
   }
 
+  /** Replaces the status with a complete new snapshot from the printer. */
+  protected replace(status: DeviceStatus) {
+    if (this.closed) return
+    this.status = status
+    for (const listener of [...this.listeners]) listener(this.status)
+  }
+
   close() {
     this.closed = true
     this.listeners.clear()
