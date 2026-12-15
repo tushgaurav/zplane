@@ -1,5 +1,5 @@
 import { BaseClient } from './base'
-import { baseUrl, request, uploadForm } from './net'
+import { baseUrl, plainSocketAllowed, request, securePage, uploadForm } from './net'
 import {
   ConnectError,
   type ConnectReason,
@@ -177,6 +177,7 @@ export class OctoPrintClient extends BaseClient {
   private timer?: ReturnType<typeof setTimeout>
   private firmware?: string
   private failures = 0
+  private turn = 0
 
   constructor(device: Device) {
     super(device)
@@ -205,6 +206,8 @@ export class OctoPrintClient extends BaseClient {
   private async poll() {
     clearTimeout(this.timer)
     if (this.closed) return
+    // A command starts a poll of its own. Only the newest one reports.
+    const turn = ++this.turn
     try {
       // Asked once. It also checks the API key before anything else.
       if (!this.firmware) {
@@ -219,6 +222,7 @@ export class OctoPrintClient extends BaseClient {
           throw error
         }),
       ])
+      if (this.closed || turn !== this.turn) return
       this.failures = 0
       const host = this.device.host
       this.replace({
@@ -229,14 +233,14 @@ export class OctoPrintClient extends BaseClient {
         updated: Date.now(),
       })
     } catch (error) {
-      if (this.closed) return
+      if (this.closed || turn !== this.turn) return
       // One dropped poll on Wi-Fi isn't worth flashing the printer offline.
       if (++this.failures > 1 || this.status.state === 'connecting') {
         const e = error instanceof ConnectError ? error : new ConnectError('unreachable', String(error))
         this.emit({ ...lapsed, state: 'offline', reason: e.reason, message: e.message })
       }
     }
-    if (this.closed) return
+    if (this.closed || turn !== this.turn) return
     const s = this.status.state
     const quick = s === 'printing' || s === 'paused' || s === 'busy' || s === 'offline'
     // A command can start a poll while another is waiting. Keep only one timer.
@@ -247,17 +251,30 @@ export class OctoPrintClient extends BaseClient {
   async upload(file: Blob, name: string, options: UploadOptions = {}) {
     const form = new FormData()
     form.append('file', file, name)
-    const reply = await uploadForm(this.url('/api/files/local'), form, { ...options, headers: this.headers })
+    const url = this.url('/api/files/local')
+    type Reply = { files?: { local?: { path?: unknown } }; file?: { path?: unknown } } | undefined
+    // XHR reports progress but can't say where a request goes, so on an HTTPS page Chrome
+    // only lets it reach IP addresses and .local names. Other names upload through fetch.
+    const reply: Reply =
+      securePage() && !plainSocketAllowed(this.device.host)
+        ? await call<Reply>(url, {
+            method: 'POST',
+            body: form,
+            headers: this.headers,
+            signal: options.signal,
+            timeout: 15 * 60_000,
+          }).then((r) => (options.onProgress?.(1), r))
+        : await uploadForm(url, form, { ...options, headers: this.headers }).then((text) => {
+            try {
+              return JSON.parse(text) as Reply
+            } catch {
+              return undefined
+            }
+          })
     void this.poll()
-    try {
-      // OctoPrint can change characters it doesn't allow in names, so keep the path it chose.
-      const parsed = JSON.parse(reply)
-      const path = parsed?.files?.local?.path ?? parsed?.file?.path
-      if (typeof path === 'string' && path) return path
-    } catch {
-      // Keep the name sent.
-    }
-    return name
+    // OctoPrint can change characters it doesn't allow in names, so keep the path it chose.
+    const path = reply?.files?.local?.path ?? reply?.file?.path
+    return typeof path === 'string' && path ? path : name
   }
   print(name: string) {
     return this.command('/api/files/local/' + pathUrl(name), { command: 'select', print: true })
