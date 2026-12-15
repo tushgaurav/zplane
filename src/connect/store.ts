@@ -38,7 +38,8 @@ export function parseDevice(value: unknown): Device | undefined {
     name = text(v.name, 80),
     host = text(v.host, 253)
   if (!id || !name || !host || !kinds.includes(v.kind as DeviceKind)) return undefined
-  if (!parseAddress(host) || parseAddress(host)!.host !== host) return undefined
+  // An IPv6 address is stored without brackets, so it goes back into URL form to check.
+  if (parseAddress(urlHost(host))?.host !== host) return undefined
   const device: Device = {
     id,
     name,

@@ -35,6 +35,9 @@ export type DeviceStatus = {
   message?: string
   /** Why the printer is `offline`, when the driver could tell. */
   reason?: ConnectReason
+  /** With state `error`: the last print failed, and the printer takes a new one.
+   * Unset, the printer has a fault that must be cleared before it prints again. */
+  failed?: boolean
   nozzle?: Temperature
   bed?: Temperature
   chamber?: Temperature
@@ -112,6 +115,8 @@ export interface DeviceClient {
   pause(): Promise<void>
   resume(): Promise<void>
   cancel(): Promise<void>
+  /** Acknowledges a printer fault, for firmware that lets a fault be cleared remotely. */
+  clearError?(): Promise<void>
   /** G-code files stored on the printer, newest first. */
   files(): Promise<RemoteFile[]>
   /** Closes sockets and timers. The client can't be used afterwards. */

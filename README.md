@@ -217,9 +217,9 @@ After any custom start block Zplane writes `G90`, `M83` and `G92 E0`, so the pri
 
 The list on the left shows each printer's state. The selected printer shows the job's progress, elapsed and remaining time and layer, the nozzle, bed and chamber temperatures, and the G-code files stored on it.
 
-- **Pause**, **Resume** and **Cancel Print** act on the current job. **Print** next to a stored file starts it.
+- **Pause**, **Resume** and **Cancel Print** act on the current job. **Print** next to a stored file starts it. A K1 that reports a fault won't take a new print until you choose **Clear Error** or clear it on its screen. A print that failed doesn't block the next one.
 - **Send Current Plate** uploads the active plate's G-code, the same file **Export G-Code** downloads. **Upload and Print** also starts it when the printer is idle. **Export G-Code** has the same buttons under **Send to Printer**.
-- Each printer has a Zplane printer profile. A plate sliced for a different profile gets a warning before you send it.
+- Each printer has a Zplane printer profile. A plate sliced for a different profile gets a warning before you send it, and so does a plate sliced for a larger bed than the K1 model reports, such as a K1 Max plate on a K1C.
 - A K1 starts the file as Creality Print does with its pre-print calibration switched off. The `START_PRINT` macro in the file runs as usual. Spaces in file names become underscores, as in OrcaSlicer.
 - The stock K1 sends no CORS headers, so a browser can't read the reply to an upload or follow its progress. Zplane confirms each upload from the printer's file list instead.
 - OctoPrint needs an API key. **Request Key** asks OctoPrint for one. Select **Allow** where OctoPrint shows the request, or open its approval page from **Open OctoPrint**, and the key fills in. You can also generate a key under Settings → Application Keys in OctoPrint and paste it.

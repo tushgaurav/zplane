@@ -5,6 +5,7 @@ import {
   CircleStop,
   Clock3,
   Ellipsis,
+  Eraser,
   ExternalLink,
   FileCode2,
   Heater,
@@ -38,6 +39,7 @@ import {
   type DeviceStatus,
   type RemoteFile,
 } from './connect'
+import { crealityBed } from './connect/creality'
 import { helpFor } from './connect/help'
 import { requestOctoPrintKey } from './connect/octoprint'
 import { maxDevices, parseAddress, urlHost } from './connect/store'
@@ -55,9 +57,26 @@ export type PlateJob = {
   size: number
   /** Zplane printer profile the plate was sliced with. */
   profile?: string
+  /** Build volume the plate was sliced for, in mm. */
+  bed?: readonly number[]
   /** Builds the final file with layer actions and thumbnails. */
   file: () => Promise<Blob>
 }
+/** Reasons to look twice before sending a plate to this printer. */
+export function sendWarnings(device: Device, status: DeviceStatus | undefined, job: PlateJob) {
+  const warnings: string[] = []
+  if (device.profile && job.profile && device.profile !== job.profile)
+    warnings.push(`This plate was sliced for ${job.profile}, not ${device.profile}.`)
+  // A K1 says which model it is, so a plate sliced for a bigger machine can be caught.
+  const model = status?.model ?? device.model
+  const bed = device.kind === 'creality' ? crealityBed(model) : undefined
+  if (bed && job.bed && job.bed.some((n, i) => n > bed[i] + 0.5))
+    warnings.push(
+      `This plate was sliced for a ${job.bed.slice(0, 2).join(' × ')} mm bed, larger than the ${model}’s ${bed[0]} × ${bed[1]} mm.`,
+    )
+  return warnings
+}
+
 /** What the Device page shows when it opens. */
 export type DeviceFocus = { id?: string; add?: boolean }
 
@@ -75,14 +94,20 @@ const labels: Record<DeviceState, string> = {
 const kinds = Object.keys(deviceKinds) as DeviceKind[]
 /** States in which a printer accepts a new print. */
 export const ready = (s?: DeviceStatus) =>
-  s?.state === 'idle' || s?.state === 'finished' || s?.state === 'cancelled'
+  s?.state === 'idle' ||
+  s?.state === 'finished' ||
+  s?.state === 'cancelled' ||
+  (s?.state === 'error' && !!s.failed)
 /** The printer answered and can take an upload. */
 export const online = (s?: DeviceStatus) => !!s && s.state !== 'connecting' && s.state !== 'offline'
 const active = (s?: DeviceStatus) => s?.state === 'printing' || s?.state === 'paused'
 const percent = (n = 0) => Math.round(Math.min(1, Math.max(0, n)) * 100)
 export function stateText(s?: DeviceStatus) {
   const state = s?.state ?? 'connecting'
-  return labels[state] + (active(s) && s?.progress !== undefined ? ' ' + percent(s.progress) + '%' : '')
+  return (
+    (s?.failed && state === 'error' ? 'Failed' : labels[state]) +
+    (active(s) && s?.progress !== undefined ? ' ' + percent(s.progress) + '%' : '')
+  )
 }
 export const address = (d: Pick<Device, 'host' | 'port'>) => urlHost(d.host) + (d.port ? ':' + d.port : '')
 export const bytes = (n: number) =>
@@ -561,6 +586,10 @@ function Dashboard({
         <Waiting device={device} retry={retry} />
       ) : status.state === 'offline' ? (
         <section className="device-card">
+          {/* An upload already under way keeps its progress and Cancel while the link is down. */}
+          {transfers.transfer?.device === device.id && (
+            <TransferStatus transfer={transfers.transfer} name={device.name} cancel={transfers.cancel} />
+          )}
           <ConnectionHelp device={device} reason={status.reason} message={status.message} retry={retry} />
         </section>
       ) : (
@@ -634,6 +663,13 @@ function JobCard({
     }
   }
   const progress = state === 'finished' ? 1 : status.progress
+  // A fault blocks the next print until the printer clears it.
+  const clear = state === 'error' && !status.failed && client?.clearError && (
+    <button className="secondary" disabled={busy} onClick={() => run(() => client.clearError!())}>
+      <Eraser />
+      Clear Error
+    </button>
+  )
   return (
     <section className="device-card device-job">
       <h3>Print Job</h3>
@@ -699,16 +735,20 @@ function JobCard({
               <CircleStop />
               Cancel Print
             </button>
+            {clear}
           </div>
         </>
       ) : (
-        <p className="device-quiet">
-          {state === 'busy'
-            ? 'The printer is busy.'
-            : state === 'error'
-              ? 'The printer reported an error.'
-              : 'No print running.'}
-        </p>
+        <>
+          <p className="device-quiet">
+            {state === 'busy'
+              ? 'The printer is busy.'
+              : state === 'error'
+                ? 'The printer reported an error.'
+                : 'No print running.'}
+          </p>
+          {clear && <div className="device-buttons">{clear}</div>}
+        </>
       )}
       {error && (
         <p className="device-error" role="alert">
@@ -818,11 +858,11 @@ function SendCard({
               <small>{bytes(job.size)}</small>
             </span>
           </div>
-          {device.profile && job.profile && device.profile !== job.profile && (
-            <p className="caution">
-              This plate was sliced for {job.profile}, not {device.profile}.
+          {sendWarnings(device, status, job).map((w) => (
+            <p key={w} className="caution">
+              {w}
             </p>
-          )}
+          ))}
           {mine ? (
             <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
           ) : (

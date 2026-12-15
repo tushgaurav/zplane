@@ -43,9 +43,13 @@ test('Klipper print stats become a device status', () => {
   assert.equal(done.state, 'finished')
   assert.equal(done.progress, 1)
   assert.equal(done.remaining, undefined)
+  const failed = moonrakerStatus(ready, { print_stats: { state: 'error', filename: 'a.gcode' } })
+  assert.equal(failed.state, 'error')
+  assert.equal(failed.failed, true, 'Klipper takes a new print after a failed one')
   const halted = moonrakerStatus({ state: 'shutdown', state_message: 'MCU shutdown\n' }, {})
   assert.equal(halted.state, 'error')
   assert.equal(halted.message, 'MCU shutdown')
+  assert.equal(halted.failed, undefined)
   assert.equal(moonrakerStatus({ state: 'startup' }, {}).state, 'busy')
 })
 
@@ -122,4 +126,24 @@ test('the Moonraker client polls status, sends commands and reports an unreachab
   assert.equal(client.status.nozzle?.actual, 25, 'the last temperatures stay visible')
   client.close()
   assert.ok(seen.length >= 2)
+})
+
+test('Moonraker without Klipper shows as an error, not an unreachable printer', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { error: { code: 503, message: 'Klippy Disconnected' } },
+      { status: 503, statusText: 'Service Unavailable' },
+    ),
+  )
+  const client = new MoonrakerClient({
+    id: 'v',
+    name: 'Voron',
+    kind: 'moonraker',
+    host: '10.0.0.9',
+    added: 0,
+  })
+  t.after(() => client.close())
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(client.status.state, 'error')
+  assert.match(client.status.message!, /Klippy Disconnected/)
 })

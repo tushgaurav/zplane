@@ -9,6 +9,7 @@ import {
   TransferStatus,
   online,
   ready,
+  sendWarnings,
   stateText,
   useTransfer,
   type DeviceFocus,
@@ -61,7 +62,6 @@ export function SendToPrinter({
     if (print) open({ id: device.id })
     else setDone({ device: device.id, text })
   }
-  const mismatch = device.profile && job.profile && device.profile !== job.profile
   return (
     <div className="send-printer">
       <h4>Send to Printer</h4>
@@ -96,12 +96,14 @@ export function SendToPrinter({
           </small>
         </span>
       </div>
-      {mismatch && (
-        <p className="caution">
-          This plate was sliced for {job.profile}, not {device.profile}.
+      {sendWarnings(device, status, job).map((w) => (
+        <p key={w} className="caution">
+          {w}
         </p>
-      )}
-      {status?.state === 'offline' ? (
+      ))}
+      {transfer ? (
+        <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
+      ) : status?.state === 'offline' ? (
         <>
           <p className="caution">{helpFor(status.reason, device).title}.</p>
           <div className="device-buttons">
@@ -114,8 +116,6 @@ export function SendToPrinter({
             </button>
           </div>
         </>
-      ) : transfer ? (
-        <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
       ) : (
         <div className="device-buttons">
           <button className="secondary" disabled={!client || !online(status)} onClick={() => go(false)}>

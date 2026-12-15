@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crealityFiles, crealityStatus, remoteName } from './creality'
+import { crealityBed, crealityFiles, crealityStatus, remoteName } from './creality'
 
 // The full status a K1 Max sends on connect, trimmed to the keys the driver reads.
 const idle = {
@@ -63,9 +63,15 @@ test('K1 state codes and transitions map to device states', () => {
   assert.equal(at({ state: 5 }).state, 'paused')
   assert.equal(at({ state: 0 }).state, 'busy', 'K1 passes through 0 while pausing or resuming')
   assert.equal(at({ state: 0, deviceState: 0 }).state, 'idle')
+  assert.equal(
+    crealityStatus({ ...idle, ...job, state: 0, deviceState: 0 }, true).state,
+    'busy',
+    'a pause, resume or stop just sent keeps state 0 busy',
+  )
   assert.equal(at({ state: 7 }).state, 'busy')
   assert.equal(at({ state: 4 }).state, 'cancelled')
   assert.equal(at({ state: 3 }).state, 'error')
+  assert.equal(at({ state: 3 }).failed, true, 'a failed print leaves the printer ready for the next')
   assert.equal(at({ state: 9 }).state, 'printing')
   const done = at({ state: 2, printProgress: 100, printLeftTime: 0 })
   assert.equal(done.state, 'finished')
@@ -77,6 +83,7 @@ test('K1 state codes and transitions map to device states', () => {
   const failed = at({ state: 1, err: { errcode: 2839, key: 12 } })
   assert.equal(failed.state, 'error')
   assert.match(failed.message!, /2839/)
+  assert.equal(failed.failed, undefined, 'a fault has to be cleared before the next print')
   assert.equal(crealityStatus({ ...idle, TotalLayer: 0, layer: 0 }).layers, undefined)
 })
 
@@ -114,4 +121,13 @@ test('file names are made safe for the upload URL and the print command', () => 
   assert.equal(remoteName('a/b:c*?"<>|\'.gcode'), 'abc.gcode')
   assert.equal(remoteName(remoteName('x y.gcode')), 'x_y.gcode')
   assert.equal(remoteName('...'), 'plate.gcode')
+})
+
+test('K1 build volumes follow the model the printer reports', () => {
+  assert.deepEqual(crealityBed('K1 Max'), [300, 300, 300])
+  assert.deepEqual(crealityBed('CR-K1 Max'), [300, 300, 300])
+  assert.deepEqual(crealityBed('K1C'), [220, 220, 250])
+  assert.deepEqual(crealityBed('K1 SE'), [220, 220, 250])
+  assert.equal(crealityBed('F008'), undefined)
+  assert.equal(crealityBed(undefined), undefined)
 })
