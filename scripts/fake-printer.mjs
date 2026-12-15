@@ -2,15 +2,19 @@
 // A pretend network printer for trying Zplane's "send to printer" without hardware and for
 // testing its drivers. One port plays a Creality K1 Max on stock firmware, serving HTTP and the
 // status WebSocket together (the real printer splits them across 80 and 9999). Another port
-// plays Moonraker on Klipper. Both drive one simulated machine, the way a rooted K1 shows the
-// same printer through both, so a file uploaded on one side is listed on the other.
+// plays Moonraker on Klipper and a third OctoPrint. All drive one simulated machine, the way a
+// rooted K1 shows the same printer through each, so a file uploaded on one side is listed on
+// the others.
 //
-//   node scripts/fake-printer.mjs [--k1-port 8999] [--moonraker-port 7125] [--speed 10]
-//                                 [--strict-cors] [--api-key KEY] [--host 127.0.0.1]
+//   node scripts/fake-printer.mjs [--k1-port 8999] [--moonraker-port 7125] [--octoprint-port 8080]
+//                                 [--speed 10] [--strict-cors] [--api-key KEY] [--host 127.0.0.1]
+//                                 [--octoprint-key KEY] [--octoprint-appkeys approve|deny|wait|off]
 //
 // Behaviour follows captures from real printers: Creality's state codes, a full status then
 // deltas, bare "ok" heartbeats, the socket closing after a print starts, no CORS headers;
-// Moonraker's {"result": ...} wrapper, status codes and cors_domains handling.
+// Moonraker's {"result": ...} wrapper, status codes and cors_domains handling. The OctoPrint
+// side follows OctoPrint 1.10's source: its REST API, {"error": ...} replies, 409 while it isn't
+// connected to the printer, the API key and CORS checks and the Application Keys plugin.
 // No dependencies, so the WebSocket server is a minimal RFC 6455 implementation.
 
 import { createHash, randomBytes } from 'node:crypto'
@@ -125,6 +129,8 @@ function createPrinter({ speed, log }) {
     error: { errcode: 0, key: 0 },
     message: '',
     klippyState: 'ready',
+    // OctoPrint's serial link. Without it OctoPrint reports Offline and answers 409.
+    octoprintConnected: true,
     hostname: 'K1Max-1A2B',
     model: 'K1 Max',
     modelVersion: 'printer hw ver:;printer sw ver:;DWIN hw ver:CR4CU220812S11;DWIN sw ver:1.3.3.46;',
@@ -1211,19 +1217,556 @@ function moonrakerServer(printer, { strictCors, apiKey, log }) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// OctoPrint
+
+const octoprintVersion = '1.10.2'
+const machinecode = /\.(gcode|gco|g)$/i
+const encodePath = (path) => path.split('/').map(encodeURIComponent).join('/')
+// Werkzeug's text for a 403 without a description, which is what a missing key gets.
+const forbidden =
+  "You don't have the permission to access the requested resource. It is either read-protected or not readable by the server."
+
+/** OctoPrint's state text and error for the simulated machine, as /api/job and /api/printer report them. */
+function octoprintState(s) {
+  if (!s.octoprintConnected) return { text: 'Offline', operational: false }
+  if (s.klippyState === 'startup') return { text: 'Connecting', operational: false }
+  if (s.klippyState !== 'ready')
+    return {
+      text: 'Offline after error',
+      error: s.message || klippyMessages[s.klippyState],
+      operational: false,
+    }
+  if (s.printState === 'error')
+    return { text: 'Error', error: s.message || 'Printer reported an error', operational: false }
+  const busy = { pausing: 'Pausing', resuming: 'Resuming', cancelling: 'Cancelling' }[s.transition]
+  if (busy) return { text: busy, operational: true }
+  if (s.printState === 'printing') return { text: 'Printing', operational: true }
+  if (s.printState === 'paused') return { text: 'Paused', operational: true }
+  return { text: 'Operational', operational: true }
+}
+
+/** Like pathvalidate, which OctoPrint uses: characters no file system allows become "_" and a
+ * leading dot goes. Spaces stay. */
+function octoprintName(name) {
+  const clean = name
+    .replace(/[\x00-\x1f\x7f"*/:<>?\\|]/g, '_')
+    .replace(/^\.+/, '')
+    .replace(/[ .]+$/, '')
+  return clean || undefined
+}
+
+function octoprintServer(printer, { strictCors, key, appKeys, approveMs, log }) {
+  const s = printer.state
+  const keys = new Set([key])
+  // Application Keys requests by app token: { app, decision, key, polled }.
+  const requests = new Map()
+  const timers = new Set()
+  const later = (ms, fn) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer)
+      fn()
+    }, ms)
+    timers.add(timer)
+  }
+
+  const fileEntry = (path, file, base) => {
+    const name = path.slice(path.lastIndexOf('/') + 1)
+    return {
+      name,
+      display: name,
+      path,
+      type: 'machinecode',
+      typePath: ['machinecode', 'gcode'],
+      origin: 'local',
+      size: file.data.length,
+      date: Math.floor(file.modified),
+      hash: createHash('sha1').update(file.data).digest('hex'),
+      refs: {
+        resource: `${base}/api/files/local/${encodePath(path)}`,
+        download: `${base}/downloads/files/local/${encodePath(path)}`,
+      },
+    }
+  }
+
+  /** The gcodes folder as OctoPrint's tree. Without `recursive`, folders come without children. */
+  function fileTree(base, recursive) {
+    const root = []
+    const folders = new Map([['', root]])
+    for (const [path, file] of [...s.files].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!machinecode.test(path)) continue
+      const segments = path.split('/')
+      let dir = ''
+      for (const segment of segments.slice(0, -1)) {
+        const next = dir ? `${dir}/${segment}` : segment
+        if (!folders.has(next)) {
+          const folder = {
+            name: segment,
+            display: segment,
+            path: next,
+            type: 'folder',
+            typePath: ['folder'],
+            origin: 'local',
+            children: [],
+            refs: { resource: `${base}/api/files/local/${encodePath(next)}` },
+          }
+          folders.get(dir).push(folder)
+          folders.set(next, folder.children)
+        }
+        dir = next
+      }
+      folders.get(dir).push(fileEntry(path, file, base))
+    }
+    if (!recursive) for (const entry of root) if (entry.type === 'folder') delete entry.children
+    return { files: root, free: 12_884_901_888, total: 31_138_512_896 }
+  }
+
+  function job() {
+    const { text, error } = octoprintState(s)
+    const file = s.file ? s.files.get(s.file) : undefined
+    const active = s.printState === 'printing' || s.printState === 'paused'
+    const name = s.file.slice(s.file.lastIndexOf('/') + 1)
+    return {
+      job: {
+        file: s.file
+          ? {
+              name,
+              display: name,
+              path: s.file,
+              origin: 'local',
+              size: file?.data.length ?? null,
+              date: file ? Math.floor(file.modified) : null,
+            }
+          : { name: null, path: null, display: null, origin: null, size: null, date: null },
+        estimatedPrintTime: s.file ? Math.round(s.duration) : null,
+        lastPrintTime: null,
+        filament: s.file
+          ? { tool0: { length: round2(s.filament), volume: round2(s.filament * 0.0024) } }
+          : null,
+        user: s.file ? 'zplane' : null,
+      },
+      progress: s.file
+        ? {
+            completion: s.progress * 100,
+            filepos: Math.floor(s.progress * (file?.data.length ?? 0)),
+            printTime: Math.round(s.totalDuration),
+            printTimeLeft: active ? Math.max(0, Math.round(s.duration * (1 - s.progress))) : 0,
+            printTimeLeftOrigin: 'linear',
+          }
+        : {
+            completion: null,
+            filepos: null,
+            printTime: null,
+            printTimeLeft: null,
+            printTimeLeftOrigin: null,
+          },
+      state: text,
+      ...(error ? { error } : {}),
+    }
+  }
+
+  function printerStatus(url) {
+    const { text, error, operational } = octoprintState(s)
+    if (!operational) throw new HttpError(409, 'Printer is not operational')
+    const excluded = (url.searchParams.get('exclude') ?? '').split(',').map((x) => x.trim())
+    const paused = text === 'Paused',
+      printing = text === 'Printing' || text === 'Pausing' || text === 'Resuming'
+    const result = {}
+    if (!excluded.includes('temperature'))
+      result.temperature = {
+        tool0: { actual: s.nozzle, target: s.nozzleTarget, offset: 0 },
+        bed: { actual: s.bed, target: s.bedTarget, offset: 0 },
+        chamber: { actual: s.chamber, target: 0, offset: 0 },
+      }
+    if (!excluded.includes('sd')) result.sd = { ready: false }
+    if (!excluded.includes('state'))
+      result.state = {
+        text,
+        error: error ?? '',
+        flags: {
+          operational,
+          printing,
+          paused,
+          pausing: text === 'Pausing',
+          resuming: text === 'Resuming',
+          cancelling: text === 'Cancelling',
+          finishing: false,
+          sdReady: false,
+          error: false,
+          ready: operational && !printing && !paused && text !== 'Cancelling',
+          closedOrError: false,
+        },
+      }
+    return result
+  }
+
+  async function upload(req, base) {
+    const parts = parseMultipart(await readBody(req), req.headers['content-type'])
+    const field = (name) => {
+      const part = parts.find((p) => p.name === name && p.filename === undefined)
+      return part ? part.data.toString('utf8') : undefined
+    }
+    const file = parts.find((p) => p.name === 'file' && p.filename !== undefined)
+    if (!file) throw new HttpError(400, 'No file to upload and no folder to create')
+    const name = octoprintName(field('filename') || file.filename || '')
+    if (!name) throw new HttpError(400, 'Can not upload file, invalid file name')
+    if (!machinecode.test(name)) throw new HttpError(415, 'Could not upload file, wrong type')
+    const folder = (field('path') ?? '')
+      .split('/')
+      .map((p) => p && octoprintName(p))
+      .filter(Boolean)
+      .join('/')
+    const path = safePath(folder ? `${folder}/${name}` : name)
+    if (!path) throw new HttpError(400, 'Can not upload file, invalid provided path')
+    if (printer.inUse(path))
+      throw new HttpError(409, 'Trying to overwrite file that is currently being printed')
+    printer.store(path, Buffer.from(file.data))
+    const yes = (value) => ['true', 'yes', 'y', '1'].includes(String(value ?? '').toLowerCase())
+    const ready = octoprintState(s).operational && printer.canStart()
+    const effectivePrint = yes(field('print')) && ready
+    if (effectivePrint) printer.start(path)
+    const entry = fileEntry(path, s.files.get(path), base)
+    return {
+      status: 201,
+      headers: { Location: entry.refs.resource },
+      body: {
+        files: {
+          local: { name, display: name, path, origin: 'local', refs: entry.refs },
+        },
+        done: true,
+        effectiveSelect: (yes(field('select')) || effectivePrint) && ready,
+        effectivePrint,
+      },
+    }
+  }
+
+  function fileCommand(path, data) {
+    if (!s.files.has(path)) throw new HttpError(404, 'File not found')
+    if (data.command !== 'select') throw new HttpError(400, 'command is invalid')
+    if (!octoprintState(s).operational || !printer.canStart())
+      throw new HttpError(409, 'Printer is already printing, cannot select a new file')
+    // Selecting without printing only changes which file OctoPrint would print next.
+    // Selecting alone isn't simulated: the machine has one current file, shared with Moonraker
+    // and the K1, and it only changes when a print starts.
+    if (data.print === true || data.print === 'true') printer.start(path)
+  }
+
+  function jobCommand(data) {
+    const { operational } = octoprintState(s)
+    if (!operational) throw new HttpError(409, 'Printer is not operational')
+    const active = s.printState === 'printing' || s.printState === 'paused'
+    if (data.command === 'pause') {
+      if (!active)
+        throw new HttpError(
+          409,
+          "Printer is neither printing nor paused, 'pause' command cannot be performed",
+        )
+      const action = data.action ?? 'toggle'
+      if (action === 'pause' || (action === 'toggle' && s.printState === 'printing')) printer.pause()
+      else if (action === 'resume' || action === 'toggle') printer.resume()
+      else throw new HttpError(400, 'Unknown action')
+      return
+    }
+    if (data.command === 'cancel') {
+      if (!active)
+        throw new HttpError(
+          409,
+          "Printer is neither printing nor paused, 'cancel' command cannot be performed",
+        )
+      printer.cancel()
+      return
+    }
+    if (data.command === 'start') {
+      if (!s.file || !s.files.has(s.file) || !printer.canStart())
+        throw new HttpError(409, 'Printer is not ready to start a new print job')
+      printer.start(s.file)
+      return
+    }
+    throw new HttpError(400, 'command is invalid')
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Application Keys plugin
+
+  function startRequest(data, base) {
+    if (appKeys === 'off') throw new HttpError(404, 'Not Found')
+    if (typeof data.app !== 'string' || !data.app) throw new HttpError(400, 'No app name provided')
+    const token = randomBytes(16).toString('hex')
+    requests.set(token, { app: data.app, decision: undefined, key: undefined, polled: Date.now() })
+    log(`[octoprint] ${data.app} asks for an API key`)
+    if (appKeys === 'approve' || appKeys === 'deny')
+      later(approveMs, () => decide(token, appKeys === 'approve'))
+    return {
+      status: 201,
+      headers: { Location: `${base}/plugin/appkeys/request/${token}` },
+      body: { app_token: token, auth_dialog: `${base}/plugin/appkeys/auth/${token}` },
+    }
+  }
+
+  /** The pending request, or undefined once it was denied or nobody asked about it for 5 s. */
+  function pending(token) {
+    const request = requests.get(token)
+    if (request && request.decision === undefined && Date.now() - request.polled > 5000) {
+      requests.delete(token)
+      log(`[octoprint] key request for ${request.app} expired`)
+      return undefined
+    }
+    return request
+  }
+
+  function decide(token, allow) {
+    const request = pending(token)
+    if (!request || request.decision !== undefined) return false
+    request.decision = allow
+    if (allow) {
+      request.key = randomBytes(16).toString('hex').toUpperCase()
+      keys.add(request.key)
+    }
+    log(`[octoprint] ${allow ? 'allowed' : 'denied'} ${request.app}`)
+    return true
+  }
+
+  function poll(token) {
+    const request = pending(token)
+    if (!request || request.decision === false) throw new HttpError(404, 'Not Found')
+    if (request.decision === undefined) {
+      request.polled = Date.now()
+      return { status: 202, body: { message: 'Awaiting decision' } }
+    }
+    return { status: 200, body: { api_key: request.key } }
+  }
+
+  const page = (title, body) =>
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+    `<title>${title}</title><body style="font:15px system-ui;max-width:28em;margin:3em auto">${body}`
+  const escape = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+  // ------------------------------------------------------------------------------------------
+
+  /** The key a request carries in X-Api-Key, as a bearer token or as ?apikey=. */
+  const requestKey = (req, url) =>
+    req.headers['x-api-key'] ??
+    /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1] ??
+    url.searchParams.get('apikey') ??
+    undefined
+
+  async function jsonBody(req) {
+    if (!/json/i.test(req.headers['content-type'] ?? ''))
+      throw new HttpError(400, 'Expected content-type JSON')
+    try {
+      return JSON.parse((await readBody(req, 2 ** 20)).toString('utf8') || 'null') ?? {}
+    } catch {
+      throw new HttpError(400, 'Malformed JSON body in request')
+    }
+  }
+
+  async function route(req, url, base) {
+    const path = url.pathname
+    const method = req.method
+    if (path === '/plugin/appkeys/probe' && method === 'GET') {
+      if (appKeys === 'off') throw new HttpError(404, 'Not Found')
+      return { status: 204 }
+    }
+    if (path === '/plugin/appkeys/request' && method === 'POST')
+      return startRequest(await jsonBody(req), base)
+    let m = /^\/plugin\/appkeys\/request\/([\w-]+)$/.exec(path)
+    if (m && method === 'GET') return poll(m[1])
+    m = /^\/plugin\/appkeys\/auth\/([\w-]+)$/.exec(path)
+    if (m && method === 'GET') {
+      const request = pending(m[1])
+      if (!request || request.decision !== undefined) throw new HttpError(404, 'Not Found')
+      const button = (allow, label) =>
+        `<form method="post" action="/plugin/appkeys/decision/${m[1]}" style="display:inline">` +
+        `<input type="hidden" name="decision" value="${allow}"><button>${label}</button></form> `
+      return {
+        status: 200,
+        html: page(
+          'Access Request',
+          `<h1>Access Request</h1><p><b>${escape(request.app)}</b> is asking for access to this ` +
+            `simulated OctoPrint.</p>${button(true, 'Allow')}${button(false, 'Deny')}`,
+        ),
+      }
+    }
+    m = /^\/plugin\/appkeys\/decision\/([\w-]+)$/.exec(path)
+    if (m && method === 'POST') {
+      const form = /json/i.test(req.headers['content-type'] ?? '')
+        ? await jsonBody(req)
+        : Object.fromEntries(new URLSearchParams((await readBody(req, 2 ** 16)).toString('utf8')))
+      if (form.decision === undefined) throw new HttpError(400, 'No decision provided')
+      const allow = form.decision === true || form.decision === 'true'
+      if (!decide(m[1], allow)) throw new HttpError(404, 'Not Found')
+      if (typeof form.decision === 'boolean') return { status: 204 }
+      return { status: 200, html: page('Access Request', `<p>Access ${allow ? 'allowed' : 'denied'}.</p>`) }
+    }
+
+    if (!path.startsWith('/api/')) throw new HttpError(404, 'Not Found')
+    const given = requestKey(req, url)
+    if (given === undefined) throw new HttpError(403, forbidden)
+    if (!keys.has(given)) throw new HttpError(403, 'Invalid API key')
+
+    if (path === '/api/version' && method === 'GET')
+      return { body: { api: '0.1', server: octoprintVersion, text: `OctoPrint ${octoprintVersion}` } }
+    if (path === '/api/server' && method === 'GET')
+      return { body: { version: octoprintVersion, safemode: null } }
+    if (path === '/api/printer' && method === 'GET') return { body: printerStatus(url) }
+    if (path === '/api/job' && method === 'GET') return { body: job() }
+    if (path === '/api/job' && method === 'POST') {
+      jobCommand(await jsonBody(req))
+      return { status: 204 }
+    }
+    if (path === '/api/connection' && method === 'GET') {
+      const { text } = octoprintState(s)
+      return {
+        body: {
+          current: {
+            state: text,
+            port: s.octoprintConnected ? '/dev/ttyUSB0' : null,
+            baudrate: s.octoprintConnected ? 115200 : null,
+            printerProfile: '_default',
+          },
+          options: {
+            ports: ['/dev/ttyUSB0'],
+            baudrates: [250000, 115200],
+            printerProfiles: [{ id: '_default', name: 'Default' }],
+            portPreference: null,
+            baudratePreference: null,
+            printerProfilePreference: '_default',
+            autoconnect: true,
+          },
+        },
+      }
+    }
+    if (path === '/api/connection' && method === 'POST') {
+      const data = await jsonBody(req)
+      if (data.command !== 'connect' && data.command !== 'disconnect')
+        throw new HttpError(400, 'command is invalid')
+      s.octoprintConnected = data.command === 'connect'
+      log(`[octoprint] ${s.octoprintConnected ? 'connected to' : 'disconnected from'} the printer`)
+      printer.changed()
+      return { status: 204 }
+    }
+    if ((path === '/api/files' || path === '/api/files/local') && method === 'GET') {
+      const recursive = ['true', 'yes', '1'].includes(url.searchParams.get('recursive') ?? '')
+      return { body: fileTree(base, recursive) }
+    }
+    if (path === '/api/files/local' && method === 'POST') return upload(req, base)
+    if (path.startsWith('/api/files/local/')) {
+      let name
+      try {
+        name = safePath(path.slice('/api/files/local/'.length).split('/').map(decodeURIComponent).join('/'))
+      } catch {
+        throw new HttpError(400, 'Invalid file path')
+      }
+      if (!name) throw new HttpError(404, 'File not found')
+      if (method === 'GET') {
+        const file = s.files.get(name)
+        if (!file) throw new HttpError(404, 'File not found')
+        return { body: fileEntry(name, file, base) }
+      }
+      if (method === 'POST') {
+        fileCommand(name, await jsonBody(req))
+        return { status: 204 }
+      }
+      if (method === 'DELETE') {
+        if (!s.files.has(name)) throw new HttpError(404, 'File not found')
+        if (printer.inUse(name)) throw new HttpError(409, 'Trying to delete a file that is currently in use')
+        s.files.delete(name)
+        log(`[octoprint] deleted ${name}`)
+        return { status: 204 }
+      }
+    }
+    throw new HttpError(404, 'Not Found')
+  }
+
+  const server = createServer(async (req, res) => {
+    const origin = req.headers.origin
+    // "Allow Cross Origin Resource Sharing (CORS)" under Settings → API. strictCors is the
+    // default: off, so nothing carries CORS headers.
+    const cors = !strictCors && typeof origin === 'string'
+    if (req.method === 'OPTIONS') {
+      // Flask answers every OPTIONS request itself. Only the CORS setting adds the headers.
+      const headers = { Allow: 'GET, HEAD, OPTIONS, POST, DELETE', 'Content-Length': 0 }
+      if (cors) {
+        headers['Access-Control-Allow-Origin'] = origin
+        const method = req.headers['access-control-request-method']
+        const asked = req.headers['access-control-request-headers']
+        if (method) headers['Access-Control-Allow-Methods'] = method
+        if (asked) headers['Access-Control-Allow-Headers'] = asked
+        headers['Access-Control-Max-Age'] = '10'
+      }
+      res.writeHead(200, headers)
+      return res.end()
+    }
+    if (cors) res.setHeader('Access-Control-Allow-Origin', origin)
+    const send = (status, body, headers = {}) => {
+      if (body === undefined) {
+        res.writeHead(status, { ...headers, 'Content-Length': 0 })
+        return res.end()
+      }
+      const text = JSON.stringify(body)
+      res.writeHead(status, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(text),
+      })
+      res.end(text)
+    }
+    const host = req.headers.host ?? 'octopi.local'
+    const base = `http://${host}`
+    try {
+      const url = new URL(req.url, base)
+      if (req.method !== 'GET') log(`[octoprint] ${req.method} ${url.pathname}`)
+      const reply = await route(req, url, base)
+      if (reply.html !== undefined) {
+        res.writeHead(reply.status ?? 200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': Buffer.byteLength(reply.html),
+        })
+        return res.end(reply.html)
+      }
+      send(reply.status ?? 200, reply.body, reply.headers)
+    } catch (error) {
+      const status = error instanceof HttpError ? error.status : 500
+      if (status >= 500) log(`[octoprint] ${error.stack}`)
+      send(status, { error: error.message })
+    }
+  })
+  // The real one also pushes status over SockJS, which needs a login session. Zplane polls.
+  server.on('upgrade', (req, socket) =>
+    socket.end('HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'),
+  )
+  return {
+    server,
+    /** Answers every open key request. Returns how many there were. */
+    decideAll(allow) {
+      let count = 0
+      for (const token of [...requests.keys()]) if (decide(token, allow)) count++
+      return count
+    },
+    close() {
+      for (const timer of timers) clearTimeout(timer)
+      timers.clear()
+    },
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Entry points
 
 const urlHost = (host) => (host.includes(':') ? `[${host}]` : host)
 
-/** Starts both pretend printers. Ports default to 0, which picks free ones. */
+/** Starts the pretend printers. Ports default to 0, which picks free ones. */
 export async function startFakePrinter(options = {}) {
   const {
     host = '127.0.0.1',
     k1Port = 0,
     moonrakerPort = 0,
+    octoprintPort = 0,
     speed = 1,
     strictCors = false,
     apiKey,
+    octoprintKey = 'zplane-test-key',
+    octoprintAppKeys = 'approve',
+    octoprintApproveMs = 1000,
     tickMs = 1000,
     heartbeatMs = 5000,
     quietAfterMs = 180_000,
@@ -1231,17 +1774,32 @@ export async function startFakePrinter(options = {}) {
     log = () => {},
   } = options
   if (!(speed > 0)) throw new RangeError('speed must be a positive number')
+  if (!['approve', 'deny', 'wait', 'off'].includes(octoprintAppKeys))
+    throw new RangeError('octoprintAppKeys must be approve, deny, wait or off')
   const printer = createPrinter({ speed, log })
   for (const [name, content] of Object.entries(files)) printer.store(name, Buffer.from(content))
   const k1 = crealityServer(printer, { heartbeatMs, quietAfterMs, log })
   const moonraker = moonrakerServer(printer, { strictCors, apiKey, log })
+  const octoprint = octoprintServer(printer, {
+    strictCors,
+    key: octoprintKey,
+    appKeys: octoprintAppKeys,
+    approveMs: octoprintApproveMs,
+    log,
+  })
+  const servers = [k1.server, moonraker.server, octoprint.server]
   let ports
   try {
-    ports = [await listen(k1.server, k1Port, host), await listen(moonraker.server, moonrakerPort, host)]
+    ports = [
+      await listen(k1.server, k1Port, host),
+      await listen(moonraker.server, moonrakerPort, host),
+      await listen(octoprint.server, octoprintPort, host),
+    ]
   } catch (error) {
     k1.close()
+    octoprint.close()
     printer.close()
-    await Promise.all([k1.server, moonraker.server].filter((s) => s.listening).map(shut))
+    await Promise.all(servers.filter((s) => s.listening).map(shut))
     throw error
   }
   let last = performance.now()
@@ -1255,6 +1813,12 @@ export async function startFakePrinter(options = {}) {
   return {
     k1: { port: ports[0], url: `http://${shown}:${ports[0]}`, ws: `ws://${shown}:${ports[0]}/` },
     moonraker: { port: ports[1], url: `http://${shown}:${ports[1]}` },
+    octoprint: {
+      port: ports[2],
+      url: `http://${shown}:${ports[2]}`,
+      key: octoprintKey,
+      decide: (allow) => octoprint.decideAll(allow),
+    },
     state: printer.state,
     setState(patch) {
       Object.assign(printer.state, patch)
@@ -1264,7 +1828,8 @@ export async function startFakePrinter(options = {}) {
       clearInterval(loop)
       printer.close()
       k1.close()
-      await Promise.all([shut(k1.server), shut(moonraker.server)])
+      octoprint.close()
+      await Promise.all(servers.map(shut))
     },
   }
 }
@@ -1274,10 +1839,13 @@ async function main() {
     options: {
       'k1-port': { type: 'string', default: '8999' },
       'moonraker-port': { type: 'string', default: '7125' },
+      'octoprint-port': { type: 'string', default: '8080' },
       speed: { type: 'string', default: '10' },
       host: { type: 'string', default: '127.0.0.1' },
       'strict-cors': { type: 'boolean', default: false },
       'api-key': { type: 'string' },
+      'octoprint-key': { type: 'string', default: 'zplane-test-key' },
+      'octoprint-appkeys': { type: 'string', default: 'approve' },
       quiet: { type: 'boolean', short: 'q', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -1287,10 +1855,16 @@ async function main() {
 
   --k1-port <port>         Creality K1 HTTP and WebSocket port (default 8999)
   --moonraker-port <port>  Moonraker port (default 7125)
+  --octoprint-port <port>  OctoPrint port (default 8080)
   --speed <n>              Simulated time runs n times faster (default 10)
   --host <address>         Address to listen on (default 127.0.0.1, 0.0.0.0 for the LAN)
-  --strict-cors            Moonraker sends no CORS headers, like an empty cors_domains
+  --strict-cors            Moonraker and OctoPrint send no CORS headers, like an empty
+                           cors_domains and OctoPrint's CORS setting left off
   --api-key <key>          Moonraker requires this X-Api-Key
+  --octoprint-key <key>    OctoPrint's API key (default zplane-test-key)
+  --octoprint-appkeys <a>  Answer to Request Key: approve or deny after a second, wait for
+                           the approval page, or off for no Application Keys plugin
+                           (default approve)
   --quiet, -q              Don't log requests and state changes`)
     return
   }
@@ -1299,9 +1873,12 @@ async function main() {
     host: values.host,
     k1Port: Number(values['k1-port']),
     moonrakerPort: Number(values['moonraker-port']),
+    octoprintPort: Number(values['octoprint-port']),
     speed: Number(values.speed),
     strictCors: values['strict-cors'],
     apiKey: values['api-key'],
+    octoprintKey: values['octoprint-key'],
+    octoprintAppKeys: values['octoprint-appkeys'],
     log: values.quiet ? () => {} : (line) => console.log(`${time()} ${line}`),
   }
   let printer
@@ -1309,7 +1886,9 @@ async function main() {
     printer = await startFakePrinter(options)
   } catch (error) {
     if (error.code !== 'EADDRINUSE') throw error
-    console.error(`Port ${error.port} is in use. Choose another with --k1-port or --moonraker-port.`)
+    console.error(
+      `Port ${error.port} is in use. Choose another with --k1-port, --moonraker-port or --octoprint-port.`,
+    )
     process.exitCode = 1
     return
   }
@@ -1325,14 +1904,21 @@ async function main() {
   const notes = [options.strictCors && 'no CORS headers', options.apiKey && 'X-Api-Key required'].filter(
     Boolean,
   )
+  const octoNotes = [
+    options.strictCors && 'no CORS headers',
+    `API key ${options.octoprintKey}`,
+    `Request Key: ${options.octoprintAppKeys}`,
+  ].filter(Boolean)
   console.log(`${k1Label}  ${printer.k1.url}  ${printer.k1.ws}
 ${'Fake Moonraker (Klipper)'.padEnd(k1Label.length)}  ${printer.moonraker.url}${
     notes.length ? `  (${notes.join(', ')})` : ''
   }
+${'Fake OctoPrint'.padEnd(k1Label.length)}  ${printer.octoprint.url}  (${octoNotes.join(', ')})
 Simulated time runs ${options.speed}x faster. Press Ctrl+C to stop.
 
-In Zplane, add a Creality K1 Series printer at ${at(printer.k1.port).join(' or ')}
-or a Klipper (Moonraker) printer at ${at(printer.moonraker.port).join(' or ')}.
+In Zplane, add a Creality K1 Series printer at ${at(printer.k1.port).join(' or ')},
+a Klipper (Moonraker) printer at ${at(printer.moonraker.port).join(' or ')}
+or an OctoPrint printer at ${at(printer.octoprint.port).join(' or ')}.
 `)
   const stop = async () => {
     await printer.close()

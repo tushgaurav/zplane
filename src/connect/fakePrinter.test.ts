@@ -413,6 +413,185 @@ test('the Moonraker driver follows a print on the simulator', async (t) => {
   await reach('cancelled')
 })
 
+test('OctoPrint shares the machine, checks its key and answers 409 without a printer connection', async (t) => {
+  const sim = await simulator(t)
+  const key = { 'X-Api-Key': sim.octoprint.key }
+  const call = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(sim.octoprint.url + path, { ...init, headers: { ...key, ...init.headers } })
+    const text = await response.text()
+    return { status: response.status, body: text ? JSON.parse(text) : undefined, headers: response.headers }
+  }
+  const json = (body: unknown): RequestInit => ({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+  // A missing key, a wrong one, and the three places OctoPrint looks for one.
+  const anonymous = await fetch(sim.octoprint.url + '/api/version')
+  assert.equal(anonymous.status, 403)
+  assert.match((await anonymous.json()).error, /permission/)
+  assert.deepEqual((await call('/api/version', { headers: { 'X-Api-Key': 'nope' } })).body, {
+    error: 'Invalid API key',
+  })
+  assert.equal((await fetch(`${sim.octoprint.url}/api/version?apikey=${sim.octoprint.key}`)).status, 200)
+  const bearer = await fetch(sim.octoprint.url + '/api/version', {
+    headers: { Authorization: 'Bearer ' + sim.octoprint.key },
+  })
+  assert.deepEqual(await bearer.json(), { api: '0.1', server: '1.10.2', text: 'OctoPrint 1.10.2' })
+
+  const form = new FormData()
+  form.append('file', new Blob([gcode(30, 2600)]), 'Gear: v2.gcode')
+  const upload = await call('/api/files/local', { method: 'POST', body: form })
+  assert.equal(upload.status, 201)
+  assert.equal(upload.body.files.local.path, 'Gear_ v2.gcode')
+  assert.equal(upload.body.done, true)
+  assert.equal(upload.body.effectivePrint, false)
+  assert.match(upload.headers.get('location') ?? '', /\/api\/files\/local\/Gear_%20v2\.gcode$/)
+  const stl = new FormData()
+  stl.append('file', new Blob(['solid']), 'part.stl')
+  assert.equal((await call('/api/files/local', { method: 'POST', body: stl })).status, 415)
+  // Moonraker sees the same storage, and its sub-folders become OctoPrint folders.
+  const nested = new FormData()
+  nested.append('root', 'gcodes')
+  nested.append('path', 'plates')
+  nested.append('file', new Blob(['G28\n']), 'cube.gcode')
+  await fetch(sim.moonraker.url + '/server/files/upload', { method: 'POST', body: nested })
+  const tree = (await call('/api/files/local?recursive=true')).body.files
+  assert.deepEqual(
+    tree.map((f: { path: string; type: string }) => [f.path, f.type]),
+    [
+      ['Gear_ v2.gcode', 'machinecode'],
+      ['plates', 'folder'],
+    ],
+  )
+  assert.equal(tree[1].children[0].path, 'plates/cube.gcode')
+  assert.equal((await call('/api/files/local')).body.files[1].children, undefined)
+
+  assert.equal((await call('/api/job', json({ command: 'pause', action: 'pause' }))).status, 409)
+  assert.equal(
+    (await call('/api/files/local/nope.gcode', json({ command: 'select', print: true }))).status,
+    404,
+  )
+  const start = await call('/api/files/local/Gear_%20v2.gcode', json({ command: 'select', print: true }))
+  assert.equal(start.status, 204)
+  const job = (await call('/api/job')).body
+  assert.equal(job.state, 'Printing')
+  assert.equal(job.job.file.path, 'Gear_ v2.gcode')
+  assert.ok(job.progress.completion >= 0 && job.progress.completion < 100)
+  const moonraker = await fetch(sim.moonraker.url + '/printer/objects/query?print_stats=state,filename')
+  assert.deepEqual((await moonraker.json()).result.status.print_stats, {
+    state: 'printing',
+    filename: 'Gear_ v2.gcode',
+  })
+  const again = await call('/api/files/local/plates/cube.gcode', json({ command: 'select', print: true }))
+  assert.equal(again.status, 409)
+  assert.match(again.body.error, /already printing/)
+  const overwrite = new FormData()
+  overwrite.append('file', new Blob(['G28\n']), 'Gear_ v2.gcode')
+  assert.equal((await call('/api/files/local', { method: 'POST', body: overwrite })).status, 409)
+  assert.equal((await call('/api/job', json({ command: 'pause', action: 'pause' }))).status, 204)
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal((await call('/api/job')).body.state, 'Paused')
+  assert.equal((await call('/api/job', json({ command: 'cancel' }))).status, 204)
+  assert.equal((await call('/api/job')).body.state, 'Cancelling')
+  await new Promise((r) => setTimeout(r, 80))
+  assert.equal((await call('/api/job')).body.state, 'Operational')
+  assert.equal(sim.state.printState, 'cancelled')
+
+  const printer = await call('/api/printer?exclude=sd')
+  assert.equal(printer.body.state.text, 'Operational')
+  assert.equal(printer.body.sd, undefined)
+  assert.deepEqual(Object.keys(printer.body.temperature), ['tool0', 'bed', 'chamber'])
+  assert.equal((await call('/api/connection', json({ command: 'disconnect' }))).status, 204)
+  assert.equal(sim.state.octoprintConnected, false)
+  assert.deepEqual(await call('/api/printer').then((r) => [r.status, r.body]), [
+    409,
+    { error: 'Printer is not operational' },
+  ])
+  assert.equal((await call('/api/job')).body.state, 'Offline')
+  sim.setState({ octoprintConnected: true, klippyState: 'shutdown', message: 'MCU shutdown' })
+  assert.deepEqual(await call('/api/job').then((r) => [r.body.state, r.body.error]), [
+    'Offline after error',
+    'MCU shutdown',
+  ])
+})
+
+test('OctoPrint CORS follows its setting, and Request Key runs the Application Keys flow', async (t) => {
+  const sim = await simulator(t, { octoprintAppKeys: 'wait' })
+  const preflight = await fetch(sim.octoprint.url + '/api/files/local', {
+    method: 'OPTIONS',
+    headers: {
+      Origin: origin,
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'x-api-key',
+    },
+  })
+  assert.equal(preflight.status, 200)
+  assert.equal(preflight.headers.get('access-control-allow-origin'), origin)
+  assert.equal(preflight.headers.get('access-control-allow-methods'), 'POST')
+  assert.equal(preflight.headers.get('access-control-allow-headers'), 'x-api-key')
+  const denied = await fetch(sim.octoprint.url + '/api/job', { headers: { Origin: origin } })
+  assert.equal(denied.status, 403)
+  assert.equal(denied.headers.get('access-control-allow-origin'), origin, 'errors are readable too')
+
+  const strict = await simulator(t, { strictCors: true })
+  const plain = await fetch(strict.octoprint.url + '/api/files/local', {
+    method: 'OPTIONS',
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST' },
+  })
+  assert.equal(plain.status, 200)
+  assert.equal(plain.headers.get('access-control-allow-origin'), null)
+  const probe = await fetch(strict.octoprint.url + '/plugin/appkeys/probe', { headers: { Origin: origin } })
+  assert.equal(probe.status, 204)
+  assert.equal(probe.headers.get('access-control-allow-origin'), null)
+
+  const appkeys = sim.octoprint.url + '/plugin/appkeys'
+  assert.equal((await fetch(appkeys + '/probe')).status, 204)
+  const ask = () =>
+    fetch(appkeys + '/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app: 'Zplane' }),
+    })
+  const started = await ask()
+  assert.equal(started.status, 201)
+  const { app_token: token, auth_dialog: dialog } = await started.json()
+  assert.equal(started.headers.get('location'), `${appkeys}/request/${token}`)
+  assert.equal(dialog, `${appkeys}/auth/${token}`)
+  assert.deepEqual(await fetch(appkeys + '/request/' + token).then((r) => r.status), 202)
+  // The approval page posts a form, as OctoPrint's own dialog does.
+  const page = await fetch(dialog).then((r) => r.text())
+  assert.match(page, /Zplane/)
+  const allow = await fetch(appkeys + '/decision/' + token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'decision=true',
+  })
+  assert.match(await allow.text(), /allowed/)
+  const granted = await fetch(appkeys + '/request/' + token)
+  assert.equal(granted.status, 200)
+  const { api_key: key } = await granted.json()
+  assert.equal((await fetch(sim.octoprint.url + '/api/job', { headers: { 'X-Api-Key': key } })).status, 200)
+
+  const second = (await (await ask()).json()).app_token
+  assert.equal(sim.octoprint.decide(false), 1)
+  assert.equal((await fetch(appkeys + '/request/' + second)).status, 404)
+  assert.equal((await fetch(appkeys + '/request/unknown')).status, 404)
+  assert.equal(
+    (
+      await fetch(appkeys + '/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).status,
+    400,
+  )
+  const without = await simulator(t, { octoprintAppKeys: 'off' })
+  assert.equal((await fetch(without.octoprint.url + '/plugin/appkeys/probe')).status, 404)
+})
+
 test('the WebSocket server handles fragments, long frames, ping and close', async (t) => {
   const many = Object.fromEntries(
     Array.from({ length: 600 }, (_, i) => [`part ${i} ${'x'.repeat(100)}.gcode`, 'G28']),

@@ -45,6 +45,9 @@ export type FakePrinterState = {
   /** print_stats.message, and Klipper's state message when it isn't ready. */
   message: string
   klippyState: 'ready' | 'startup' | 'shutdown' | 'error'
+  /** OctoPrint's serial link to the printer. False makes OctoPrint report Offline and answer
+   * 409 on /api/printer, as when nobody selected Connect. */
+  octoprintConnected: boolean
   hostname: string
   model: string
   modelVersion: string
@@ -67,12 +70,23 @@ export type FakePrinterOptions = {
   k1Port?: number
   /** Default 0 picks a free one. */
   moonrakerPort?: number
+  /** Default 0 picks a free one. */
+  octoprintPort?: number
   /** Simulated time runs this many times faster: printing, heating and command delays. Default 1. */
   speed?: number
-  /** Moonraker sends no CORS headers and refuses preflights, like an empty cors_domains. */
+  /** Moonraker sends no CORS headers and refuses preflights, like an empty cors_domains.
+   * OctoPrint sends none either, like its CORS setting left off. */
   strictCors?: boolean
   /** Moonraker answers 401 to requests without this X-Api-Key. */
   apiKey?: string
+  /** The API key OctoPrint accepts, besides keys handed out through Request Key. Default "zplane-test-key". */
+  octoprintKey?: string
+  /** How OctoPrint's Application Keys plugin answers a key request: allow or deny it after
+   * `octoprintApproveMs`, wait for `octoprint.decide` or the approval page, or "off" when the
+   * plugin is missing. Default "approve". */
+  octoprintAppKeys?: 'approve' | 'deny' | 'wait' | 'off'
+  /** Real milliseconds before an automatic answer to a key request. Default 1000. */
+  octoprintApproveMs?: number
   /** How often the simulation advances and the K1 pushes deltas. Default 1000. */
   tickMs?: number
   /** How often the K1 sends {"ModeCode":"heart_beat"}. Default 5000. */
@@ -90,6 +104,15 @@ export type FakePrinter = {
   k1: { port: number; url: string; ws: string }
   /** Moonraker HTTP API. */
   moonraker: { port: number; url: string }
+  /** OctoPrint REST API and the Application Keys plugin. */
+  octoprint: {
+    port: number
+    url: string
+    /** The configured API key. */
+    key: string
+    /** Answers every open key request. Returns how many there were. */
+    decide(allow: boolean): number
+  }
   state: FakePrinterState
   /** Merges `patch` into the state and pushes the change to K1 clients. */
   setState(patch: Partial<FakePrinterState>): void
