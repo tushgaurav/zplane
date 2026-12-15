@@ -1090,18 +1090,24 @@ try {
     console.log('Preview color modes, feature times, layer chart, move scrubber and thumbnails OK')
   }
   {
-    // Network printers, against the simulated K1 and Moonraker in scripts/fake-printer.mjs.
+    // Network printers, against the simulated K1, Moonraker and OctoPrint in scripts/fake-printer.mjs.
     if (server) await page.context().setOffline(false)
     const sim = await startFakePrinter({ speed: 200, tickMs: 50 })
     const strict = await startFakePrinter({ strictCors: true })
+    // Slower, so a plate prints long enough to pause, resume and cancel between polls.
+    const octo = await startFakePrinter({ speed: 20, tickMs: 50 })
     const known = errors.length
     try {
       const badge = (state) => page.locator('.device-badge.is-' + state).waitFor({ timeout: 20000 })
-      const addPrinter = async (address, klipper) => {
+      const openAdd = async (address, type) => {
         await page.locator('.device-page').getByRole('button', { name: 'Add Printer' }).first().click()
         const add = page.getByRole('dialog', { name: 'Add Printer' })
-        if (klipper) await add.getByRole('radio', { name: /Klipper/ }).click()
+        if (type) await add.getByRole('radio', { name: type }).click()
         await add.getByRole('textbox', { name: 'Printer address' }).fill(address)
+        return add
+      }
+      const addPrinter = async (address, type) => {
+        const add = await openAdd(address, type)
         await add.getByRole('button', { name: 'Test Connection' }).click()
         const result = add.locator('.device-ok, .connection-help').first()
         await result.waitFor({ timeout: 20000 })
@@ -1142,7 +1148,7 @@ try {
       await badge('cancelled')
       assert.equal(sim.state.printState, 'cancelled')
       // Moonraker on the same simulated machine, used from the Export G-Code dialog.
-      ;({ add, result } = await addPrinter('127.0.0.1:' + sim.moonraker.port, true))
+      ;({ add, result } = await addPrinter('127.0.0.1:' + sim.moonraker.port, /Klipper/))
       assert.match(result, /Connected/)
       await add.getByRole('button', { name: 'Add Printer' }).click()
       await add.waitFor({ state: 'detached' })
@@ -1158,10 +1164,66 @@ try {
         .waitFor({ timeout: 30000 })
       assert.equal(sim.state.files.size, 2, 'Moonraker keeps the original name next to the K1 copy')
       await page.keyboard.press('Escape')
-      // A Moonraker that doesn't list this origin, and a printer that is off.
+      // OctoPrint, with a key from Request Key.
       await btn('Device').click()
-      ;({ add, result } = await addPrinter('127.0.0.1:' + strict.moonraker.port, true))
+      add = await openAdd('127.0.0.1:' + octo.octoprint.port, 'OctoPrint')
+      await add.getByRole('button', { name: 'Add Printer' }).click()
+      await add.getByText('Enter an API key or select Request Key.').waitFor()
+      await add.getByRole('button', { name: 'Request Key' }).click()
+      await add.getByText('Approve Zplane in OctoPrint…').waitFor()
+      await shot('octoprint-approve')
+      assert.match(
+        await add.getByRole('link', { name: 'Open OctoPrint' }).getAttribute('href'),
+        /\/plugin\/appkeys\/auth\/\w+$/,
+      )
+      await add.locator('.device-ok').waitFor({ timeout: 20000 })
+      assert.match(await add.locator('.device-ok').innerText(), /Connected · Idle/)
+      assert.match(await add.getByRole('textbox', { name: 'API key' }).inputValue(), /^[0-9A-F]{32}$/)
+      await shot('octoprint-key')
+      await add.getByRole('button', { name: 'Add Printer' }).click()
+      await add.waitFor({ state: 'detached' })
+      await badge('idle')
+      assert.match(await page.locator('.device-head').innerText(), /OctoPrint 1\.10\.2/)
+      await page.locator('.device-send').getByRole('button', { name: 'Upload and Print' }).click()
+      await badge('printing')
+      assert.equal(octo.state.printState, 'printing')
+      assert.match(octo.state.files.get(octo.state.file).data.toString(), /; thumbnail begin/)
+      await page.locator('.file-list').getByText(octo.state.file, { exact: true }).waitFor()
+      await btn('Pause').click()
+      await badge('paused')
+      await btn('Resume').click()
+      await badge('printing')
+      await btn('Cancel Print').click()
+      await page
+        .getByRole('dialog', { name: 'Cancel Print' })
+        .getByRole('button', { name: 'Cancel Print' })
+        .click()
+      await badge('idle')
+      assert.equal(octo.state.printState, 'cancelled')
+      // OctoPrint without a printer connection is an error with directions, not an offline printer.
+      octo.setState({ octoprintConnected: false })
+      await badge('error')
+      await page
+        .locator('.device-message')
+        .getByText(/isn’t connected to the printer/)
+        .waitFor()
+      await shot('octoprint-unplugged')
+      octo.setState({ octoprintConnected: true })
+      await badge('idle')
+      // A Moonraker that doesn't list this origin, an OctoPrint with CORS off, and a printer that is off.
+      ;({ add, result } = await addPrinter('127.0.0.1:' + strict.moonraker.port, /Klipper/))
       assert.match(result, /cors_domains/)
+      await page.keyboard.press('Escape')
+      add = await openAdd('127.0.0.1:' + strict.octoprint.port, 'OctoPrint')
+      await add.getByRole('textbox', { name: 'API key' }).fill(strict.octoprint.key)
+      await add.getByRole('button', { name: 'Test Connection' }).click()
+      await add.locator('.connection-help').waitFor({ timeout: 20000 })
+      assert.match(await add.locator('.connection-help').innerText(), /Allow Cross Origin Resource Sharing/)
+      await add.getByRole('button', { name: 'Request Key' }).click()
+      await add
+        .locator('.connection-help')
+        .getByText(/Settings → API/)
+        .waitFor({ timeout: 20000 })
       await page.keyboard.press('Escape')
       const port = strict.k1.port
       await strict.close()
@@ -1176,13 +1238,16 @@ try {
       await btn('Apply Printer').click()
     } finally {
       await sim.close()
+      await octo.close()
       await strict.close().catch(() => {})
       if (server) await page.context().setOffline(true)
     }
     // A refused request or a closed port is logged by the browser. Those were expected here.
     const expected = /CORS|ERR_CONNECTION_REFUSED|ERR_FAILED|WebSocket|Failed to load resource/
     errors.splice(known, errors.length - known, ...errors.slice(known).filter((e) => !expected.test(e)))
-    console.log('Network printers, upload and print, pause, resume, cancel and connection help OK')
+    console.log(
+      'Network printers, Request Key, upload and print, pause, resume, cancel and connection help OK',
+    )
   }
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()
