@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "tsx --test src/**/*.test.ts",
     "postbuild": "node scripts/offline.mjs",
-    "test:browser": "npm run build && node tests/browser.mjs"
+    "test:browser": "npm run build && node tests/browser.mjs",
+    "printer:fake": "node scripts/fake-printer.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
