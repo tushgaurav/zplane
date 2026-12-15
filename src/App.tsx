@@ -733,7 +733,7 @@ function App() {
       pending = false
       autosave(pack(p))
         .then(() => {
-          if (lastProject.current === p) setSaved('Saved locally')
+          if (lastProject.current === p) setSaved('Saved Locally')
         })
         .catch(() => setSaved('Save failed · download project'))
     }
@@ -1333,7 +1333,7 @@ function App() {
             )
           )}
           <div>
-            <span className={'dot ' + (saved === 'Saved locally' ? '' : 'waiting')} />
+            <span className={'dot ' + (saved === 'Saved Locally' ? '' : 'Waiting')} />
             {saved}
           </div>
         </footer>
