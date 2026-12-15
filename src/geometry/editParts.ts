@@ -70,3 +70,32 @@ export function cutParts(
     dy = bound('y', ys, bed[1])
   return result.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }))
 }
+
+// Mirror across a plate axis through the object's center. An unrotated object keeps
+// its scale because each axis scales independently. A rotated one bakes its rotation
+// and scale into the mesh first. Reversing each triangle keeps the faces outward.
+export function mirrorPart(part: Part, axis: 0 | 1 | 2): Part {
+  const points = localPoints(part)
+  const rotated = part.rotation.some((a) => a % 360 !== 0)
+  if (rotated) {
+    const matrix = placement(part).matrix.clone().setPosition(0, 0, 0)
+    const v = new Vector3()
+    for (let i = 0; i < points.length; i += 3) v.fromArray(points, i).applyMatrix4(matrix).toArray(points, i)
+  }
+  for (let i = 0; i < points.length; i += 9) {
+    for (let k = 0; k < 9; k += 3) points[i + k + axis] = -points[i + k + axis]
+    for (let k = 3; k < 6; k++) [points[i + k], points[i + k + 3]] = [points[i + k + 3], points[i + k]]
+  }
+  return {
+    ...part,
+    sample: undefined,
+    geometry: prepareMesh(points),
+    ...(rotated && { rotation: [0, 0, 0] as XYZ, scale: [1, 1, 1] as XYZ }),
+  }
+}
+
+// Combine the target with a tool mesh into one object centered where the result lies.
+export function booleanPart(target: Part, points: Float32Array, name = target.name): Part {
+  const { x, y } = center(points)
+  return { ...newPart(name, prepareMesh(points)), x, y }
+}

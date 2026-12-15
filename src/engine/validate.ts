@@ -1,5 +1,7 @@
 import { validateExpert } from './processSettings'
-import { printerFor } from '../printers'
+import { printerOf } from '../printers'
+import { validateMachine } from './machine'
+import { validateMaterial } from './materials'
 import type { Settings } from './types'
 
 export function validate(s: Settings) {
@@ -12,15 +14,17 @@ export function validate(s: Settings) {
   for (const key of ['brim', 'supports'] as const) {
     if (typeof s[key] !== 'boolean') throw new Error('Invalid print option: ' + key)
   }
-  for (const key of ['skirt', 'ironing'] as const) {
+  for (const key of ['skirt', 'ironing', 'spiral'] as const) {
     if (s[key] !== undefined && typeof s[key] !== 'boolean') throw new Error('Invalid print option: ' + key)
   }
-  if (s.supportStyle !== undefined && !['grid', 'tree'].includes(s.supportStyle))
+  if (s.supportStyle !== undefined && !['grid', 'tree', 'organic'].includes(s.supportStyle))
     throw new Error('Invalid support style.')
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
+  validateMaterial(s)
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
-  const printer = printerFor(s.printer)
-  if (printer && printer.output !== 'marlin' && !printer.nozzles.includes(s.nozzle))
+  validateMachine(s)
+  const printer = printerOf(s)
+  if (printer && (printer.output !== 'marlin' || printer.user) && !printer.nozzles.includes(s.nozzle))
     throw new Error('Choose a supported nozzle for this printer.')
   if (!Array.isArray(s.bed) || s.bed.length !== 3) throw new Error('Invalid bed dimensions.')
   for (const value of s.bed) check('Bed size (mm)', value, 10, 2000)
@@ -38,11 +42,17 @@ export function validate(s: Settings) {
   check('Travel speed (mm/s)', s.travelSpeed ?? 150, 1, 800)
   check('Nozzle temperature (°C)', s.nozzleTemp, 150, printer?.maxNozzle ?? 300)
   check('Bed temperature (°C)', s.bedTemp, 0, printer?.maxBed ?? 120)
+  if (s.firstNozzleTemp !== undefined)
+    check('First layer nozzle temperature (°C)', s.firstNozzleTemp, 150, printer?.maxNozzle ?? 300)
+  if (s.firstBedTemp !== undefined)
+    check('First layer bed temperature (°C)', s.firstBedTemp, 0, printer?.maxBed ?? 120)
   check('Fan (%)', s.fan ?? 100, 0, 100)
   check('Retraction (mm)', s.retraction ?? 0.8, 0, 15)
   check('Support angle (°)', s.supportAngle ?? 45, 0, 90)
   check('Brim width (mm)', s.brimWidth ?? 5, 0, 40)
-  if (!['rectilinear', 'grid', 'triangles', 'gyroid', 'cubic', 'honeycomb'].includes(s.pattern)) {
+  if (
+    !['rectilinear', 'grid', 'triangles', 'gyroid', 'cubic', 'honeycomb', 'crosshatch'].includes(s.pattern)
+  ) {
     throw new Error('Choose an available infill pattern.')
   }
 }

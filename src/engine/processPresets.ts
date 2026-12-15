@@ -15,6 +15,7 @@ const optional = [
   'travelSpeed',
   'skirt',
   'ironing',
+  'spiral',
   'expert',
 ] as const
 const keys = [...required, ...optional]
@@ -86,7 +87,13 @@ export function applyProcess(s: Settings, preset: ProcessPreset): Settings {
 
 export function matchesProcess(s: Settings, preset: ProcessPreset) {
   // Unset and explicitly default values print the same, so they count as a match.
-  const auto: Partial<Process> = { ...automatic(s), skirt: false, ironing: false, supportStyle: 'grid' }
+  const auto: Partial<Process> = {
+    ...automatic(s),
+    skirt: false,
+    ironing: false,
+    spiral: false,
+    supportStyle: 'grid',
+  }
   if (
     s.nozzle !== preset.nozzle ||
     !keys.every((k) => k === 'expert' || (preset.settings[k] ?? auto[k]) === (s[k] ?? auto[k]))

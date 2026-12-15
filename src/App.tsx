@@ -42,22 +42,26 @@ import {
   Shapes,
   Trash2,
   TriangleAlert,
+  Type,
   Undo2,
   Upload,
   X,
   ZoomIn,
   Focus,
+  FlaskConical,
+  MapPinPlus,
   Pause,
   Play,
   ScanLine,
   Triangle,
   LayoutGrid,
 } from 'lucide-react'
+import { ArrowRightLeft, CopyPlus } from 'lucide-react'
+import { zip } from 'fflate'
 import {
   duration as durationText,
   initial,
   demo,
-  arrange,
   placement,
   triangles,
   outside,
@@ -68,7 +72,26 @@ import {
   type Part,
   type Project,
 } from './project'
-import { printerFor } from './printers'
+import { printerOf } from './printers'
+import { MachineExportNote, usesCustomGcode } from './MachineExport'
+import {
+  activeIndex,
+  addPlate,
+  countParts,
+  duplicatePlate,
+  fill,
+  maxParts,
+  movePart,
+  plateName,
+  plateState,
+  platesOf,
+  removePlate,
+  renamePlate,
+  reorderPlate,
+  switchPlate,
+  transferPart,
+} from './plates'
+import { Copies, MoveToPlate, PlateBar, PlateList } from './PlateTools'
 import { GcodePanel } from './GcodePanel'
 import { readGcode } from './io/readGcode'
 import type { GcodeView } from './io/gcode'
@@ -76,16 +99,38 @@ import { Library } from './Library'
 import { Measure } from './Measure'
 import { AutoOrient, PrintCheck } from './AnalysisTools'
 import { Cut, Split, Repair } from './MeshTools'
+import { ModelingDialogs, modelingActions } from './ModelingTools'
 import './workspace-tools.css'
 import { Workspace, type MeasurementPoint, type Tool, type View } from './scene'
-import { slice, type SliceResult } from './engine'
+import { slice, type Settings, type SliceResult } from './engine'
 import { restore, autosave, importModel, loadProject, saveProject, exportSTL, export3MF } from './io'
 import { pack, unpack } from './io/serialize'
+import { exportGcode } from './io/exportGcode'
 import { samples, type Sample } from './models'
 import { MenuItem, IconButton, Dialog, Row } from './controls'
 import { Inspector, PreviewInfo } from './Inspector'
 import { ThemePicker, useTheme } from './ThemePicker'
 import { Transform, Compare, tools } from './Tools'
+import {
+  AddLayerAction,
+  LayerActionList,
+  LayerTrack,
+  actionMarks,
+  actionsBlocked,
+  newAction,
+} from './LayerActions'
+import { Calibration } from './Calibration'
+import {
+  filamentColors,
+  maxActions,
+  sortActions,
+  type ActionKind,
+  type LayerAction,
+} from './engine/layerActions'
+import type { MachineSettings } from './engine/types'
+import { LayerChart, MoveScrubber, PreviewInsights, usePreviewInsights } from './PreviewTools'
+import { expertDefaults } from './engine/processSettings'
+import { thumbnailSetting } from './io/thumbnailExport'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -96,7 +141,13 @@ const actions: [string, LucideIcon, string][] = [
   ['Cut', Scissors, 'C'],
   ['Split to Objects', Boxes, ''],
   ['Mesh Repair', Wrench, ''],
+  ...modelingActions,
+  ['Make Copies', CopyPlus, ''],
+  ['Move to Plate', ArrowRightLeft, ''],
 ]
+// A slice stays valid for exactly the objects and settings it was made from.
+type Sliced = { parts: Part[]; settings: Settings; result: SliceResult }
+const plural = (n: number) => (n === 1 ? 'One object' : n + ' objects')
 const pathDefaults = [false, true, true, true, true, true, true]
 
 function download(blob: Blob, name: string) {
@@ -129,7 +180,7 @@ function App() {
     [working, setWorking] = useState(''),
     [progress, setProgress] = useState(0)
   const [external, setExternal] = useState<GcodeView>()
-  const [result, setResult] = useState<SliceResult>(),
+  const [slices, setSlices] = useState<Sliced[]>([]),
     [preview, setPreview] = useState(false),
     [layer, setLayer] = useState(1)
   const [paths, setPaths] = useState(pathDefaults),
@@ -144,15 +195,27 @@ function App() {
     lastProject = useRef(p)
   const s = p.settings,
     visible = p.parts.filter((q) => !q.hidden)
+  const plates = platesOf(p),
+    plate = activeIndex(p)
+  const sliced = (parts: Part[]) => slices.find((x) => x.parts === parts && x.settings === s)?.result
+  const result = sliced(p.parts)
+  const plateTitle = plateName(plates[plate], plate)
+  const fileName = p.name + (plates.length > 1 ? ' - ' + plateTitle : '')
   const part = visible.find((q) => q.id === selected) ?? visible[0]
   const size = part ? placement(part).size : []
   const show = preview && (external ?? result)
-  const output = printerFor(s.printer)?.output
+  // Filament color per layer, shown only once a plate has a filament change.
+  const colorsByLayer = show && !external ? filamentColors(p.actions, show.layers, p.color) : undefined
+  const band = colorsByLayer?.some((c) => c !== p.color) ? colorsByLayer : undefined
+  const insights = usePreviewInsights(show || undefined, layer, paths),
+    { color: tint, moves } = insights
+  const output = printerOf(s)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
   const collision = visible.some((q, i) => visible.slice(i + 1).some((b) => overlaps(q, b)))
   const issue = violation ? 'Outside Build Volume' : collision ? 'Objects May Overlap' : ''
   const pristine =
+    plates.length === 1 &&
     p.parts.length === 1 &&
     part?.sample === 'helix' &&
     p.name === 'Helix Vase' &&
@@ -170,18 +233,22 @@ function App() {
     setPopup('')
   }
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
-  const resetSlice = () => {
+  // Slices of plates that still exist unchanged are kept. Everything else is dropped.
+  const resetSlice = (next: Project) => {
     job.current?.abort()
     setWorking('')
     setPlaying(false)
     setExternal(undefined)
-    setResult(undefined)
     setPreview(false)
+    const kept = platesOf(next)
+    setSlices((list) =>
+      list.filter((x) => x.settings === next.settings && kept.some((q) => q.parts === x.parts)),
+    )
   }
-  const change = (patch: Partial<Project>, id?: string) => {
+  const change = (patch: Partial<Project>, id?: string, keepSlice = false) => {
     const prev = lastProject.current
     const next = { ...prev, ...patch }
-    if (patch.parts || patch.settings) resetSlice()
+    if (!keepSlice && (patch.parts || patch.settings || 'plates' in patch)) resetSlice(next)
     setPast((a) => [...a.slice(-39), prev])
     setFuture([])
     setProject(next)
@@ -192,9 +259,23 @@ function App() {
   const patchPart = (id: string, patch: Partial<Part>) =>
     change({ parts: lastProject.current.parts.map((q) => (q.id === id ? { ...q, ...patch } : q)) }, id)
   const history = (forward: boolean) => {
-    const next = (forward ? future : past).at(-1)
+    let next = (forward ? future : past).at(-1)
     if (!next) return
-    resetSlice()
+    // Show the plate this step changes, wherever the view was left.
+    const before = platesOf(p)
+    const changed = platesOf(next).findIndex(
+      (q) => !before.some((b) => b.parts === q.parts && b.actions === q.actions),
+    )
+    if (changed >= 0) next = switchPlate(next, changed)
+    // Layer actions never need a new slice, so stepping through them keeps the preview.
+    const after = platesOf(next)
+    if (
+      next.settings !== p.settings ||
+      after.length !== before.length ||
+      after.some((q, i) => q.parts !== before[i].parts) ||
+      activeIndex(next) !== plate
+    )
+      resetSlice(next)
     setPopup('')
     setTool('select')
     setPast(forward ? [...past, p] : past.slice(0, -1))
@@ -205,23 +286,35 @@ function App() {
   }
   const home = () => view.current?.view('home')
   const replace = (next: Project) => {
-    change(next, next.parts[0]?.id)
+    change({ plates: undefined, active: undefined, actions: undefined, ...next }, next.parts[0]?.id)
     setTool('select')
     close()
     setSheet(false)
     home()
   }
+  // Objects that do not fit the active plate continue on the following plates.
+  const spill = (moved: number, to: number[], list: Project) =>
+    `${plural(moved)} did not fit and moved to ${
+      to.length === 1 ? plateName(platesOf(list)[to[0]], to[0]) : to.length + ' other plates'
+    }.`
+  const layout = ({ parts, plates, active }: Project) => ({ parts, plates, active })
   function add(parts: Part[]) {
-    const fresh = pristine || !p.parts.length
-    const list = arrange([...(fresh ? [] : p.parts), ...parts], s.bed)
+    if (countParts(p) + parts.length > maxParts) {
+      close()
+      setToast('This import would exceed the 1,024 object project limit.')
+      return
+    }
+    const fresh = pristine || (!p.parts.length && plates.length === 1)
+    const { project, moved, to } = fill(p, [...(pristine ? [] : p.parts), ...parts])
     const name = fresh ? parts[0]?.name.replace(/\.(obj|stl|3mf)$/i, '') || 'Untitled' : p.name
-    change({ name, parts: list }, parts[0].id)
+    change({ name, ...layout(project) }, parts[0].id)
     setTool('select')
     close()
     setSheet(false)
     home()
-    if (list.some((a) => outside(a, s.bed)))
+    if (platesOf(project).some((q) => plateState(q.parts, s.bed) === 'outside'))
       setToast('Some objects are outside the bed. Use Scale to fit them.')
+    else if (moved) setToast(spill(moved, to, project))
   }
   async function load(files: FileList | null) {
     if (!files?.length || working) return
@@ -288,18 +381,53 @@ function App() {
     file.current?.click()
     close()
   }
-  const save = (ext: string) => {
+  // Every G-code file leaves through exportGcode, for one plate or all of them.
+  const plateGcode = (i: number) =>
+    exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })
+  // Layer actions belong to the active plate and apply at export, so editing them keeps the slice.
+  const editActions = (list: LayerAction[]) =>
+    change({ actions: list.length ? sortActions(list) : undefined })
+  const addAction = (kind: ActionKind) => {
+    if (!result) return
+    const list = p.actions ?? []
+    if (list.length >= maxActions) return setToast(`A plate can hold up to ${maxActions} layer actions.`)
+    const current = filamentColors(list, result.layers, p.color)[layer - 1] ?? p.color
+    editActions([...list, newAction(kind, layer - 1, result.layers, s, current)])
+    setSheet(true)
+  }
+  const setMachine = (machine?: MachineSettings) => {
+    const settings = { ...s, machine }
+    if (!machine) delete settings.machine
+    setSlices((list) => list.map((x) => (x.settings === s ? { ...x, settings } : x)))
+    change({ settings }, undefined, true)
+  }
+  // A calibration job goes on a new plate, or on the only plate while it is empty.
+  const addCalibration = (part: Part, actions: LayerAction[]) => {
+    try {
+      const empty = plates.length === 1 && !p.parts.length
+      const next = empty ? { ...p, parts: [part] } : addPlate(p, [part])
+      change({ ...layout(next), actions: sortActions(actions) }, part.id)
+      setTool('select')
+      close()
+      home()
+      const at = activeIndex(next)
+      setToast(`${part.name} is on ${plateName(platesOf(next)[at], at)}. Slice it to see the steps.`)
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const save = async (ext: string) => {
     close()
     try {
       const blob =
         ext === 'zplane'
           ? saveProject(pack(p))
           : ext === 'gcode'
-            ? new Blob([result!.gcode], { type: 'text/plain' })
+            ? new Blob([await plateGcode(plate)], { type: 'text/plain' })
             : ext === '3mf'
               ? export3MF(triangles(p.parts))
               : exportSTL(triangles(p.parts))
-      download(blob, p.name + '.' + ext)
+      download(blob, (ext === 'zplane' ? p.name : fileName) + '.' + ext)
     } catch (e) {
       fail(e)
     }
@@ -316,10 +444,12 @@ function App() {
     pickTool(name === 'Measure' ? 'measure' : 'select')
     if (name !== 'Measure') modal(name)
   }
-  function applyParts(replacements: Part[]) {
+  function applyParts(replacements: Part[], removed: string[] = []) {
     if (!part || !replacements.length) return
-    const parts = p.parts.flatMap((q) => (q.id === part.id ? replacements : [q]))
-    if (parts.length > 1024) {
+    const parts = p.parts.flatMap((q) =>
+      q.id === part.id ? replacements : removed.includes(q.id) ? [] : [q],
+    )
+    if (countParts(p) - p.parts.length + parts.length > maxParts) {
       close()
       setToast('This edit would exceed the 1,024 object project limit.')
       return
@@ -333,11 +463,17 @@ function App() {
   ))
   function duplicate() {
     if (!part) return
+    if (countParts(p) >= maxParts) {
+      setToast('This project already holds 1,024 objects.')
+      return
+    }
     const copy = { ...part, id: partId(), name: part.name.replace(/ copy( \d+)?$/, '') + ' copy' }
-    const parts = arrange([...p.parts, copy], s.bed)
-    change({ parts }, copy.id)
+    const { project, moved, to } = fill(p, [...p.parts, copy])
+    change(layout(project), copy.id)
     setTool('select')
-    if (parts.some((a) => outside(a, s.bed))) setToast('Copies need more space. Scale the objects to fit.')
+    if (project.parts.some((a) => outside(a, s.bed)))
+      setToast('Copies need more space. Scale the objects to fit.')
+    else if (moved) setToast(spill(moved, to, project))
   }
   function remove(id = part?.id) {
     if (!id) return
@@ -346,11 +482,42 @@ function App() {
     setTool('select')
   }
   const auto = () => {
-    const parts = arrange(p.parts, s.bed)
-    change({ parts })
+    const { project, moved, to } = fill(p, p.parts)
+    change(layout(project))
     setTool('select')
-    if (parts.some((a) => !a.hidden && outside(a, s.bed)))
+    if (project.parts.some((a) => !a.hidden && outside(a, s.bed)))
       setToast('The objects need more space. Try scaling them down.')
+    else if (moved) setToast(spill(moved, to, project))
+  }
+  // Switching plates is navigation, not an edit: it stays out of undo history.
+  const go = (i: number) => {
+    if (i === plate || !plates[i] || working) return
+    const next = switchPlate(p, i)
+    const ready = preview && !external ? sliced(next.parts) : undefined
+    lastProject.current = next
+    setProject(next)
+    setSelected(next.parts.find((q) => !q.hidden)?.id)
+    setTool('select')
+    setPopup('')
+    setPlaying(false)
+    setSolo(false)
+    setPreview(!!ready)
+    setLayer(ready?.layers.length ?? 1)
+  }
+  function plateAction(name: string) {
+    try {
+      if (name === 'Add Plate') change(layout(addPlate(p)))
+      else if (name === 'Duplicate Plate') change(layout(duplicatePlate(p, plate)))
+      else if (name === 'Delete Plate') change(layout(removePlate(p, plate)))
+      else if (name === 'Move Up' || name === 'Move Down')
+        change(layout(reorderPlate(p, plate, plate + (name === 'Move Up' ? -1 : 1))))
+      else return modal(name)
+      setSelected(lastProject.current.parts.find((q) => !q.hidden)?.id)
+      setTool('select')
+    } catch (e) {
+      setPopup('')
+      fail(e)
+    }
   }
   const prepare = () => {
     if (external) {
@@ -379,6 +546,8 @@ function App() {
     setTool('select')
     setSheet(false)
     if (result) {
+      // The layer may come from a taller plate viewed before.
+      setLayer((n) => Math.min(n, result.layers.length))
       setPreview(true)
       return
     }
@@ -389,7 +558,7 @@ function App() {
     try {
       const r = await slice(triangles(p.parts, s.bed), s, setProgress, abort.signal)
       if (abort.signal.aborted) return
-      setResult(r)
+      setSlices((list) => [...list, { parts: p.parts, settings: s, result: r }])
       setLayer(r.layers.length)
       setPreview(true)
       setSolo(false)
@@ -403,6 +572,73 @@ function App() {
       }
     }
   }
+  // One plate after another, so a phone never holds two kernels in memory.
+  const sliceAll = async () => {
+    if (working || gpuError || !loaded) return
+    const todo = plates
+      .map((q, i) => ({ ...q, i, state: plateState(q.parts, s.bed) }))
+      .filter((q) => q.state !== 'empty' && !sliced(q.parts))
+    const blocked = todo.find((q) => q.state === 'outside')
+    if (blocked) {
+      close()
+      go(blocked.i)
+      setToast(`Fit the objects on ${plateName(blocked, blocked.i)} to the bed before slicing.`)
+      return
+    }
+    const abort = new AbortController()
+    job.current = abort
+    // The progress card sits under a modal dialog, so step out of it while slicing.
+    close()
+    try {
+      for (const [n, q] of todo.entries()) {
+        setWorking(`Slicing ${plateName(q, q.i)} · ${n + 1} of ${todo.length}`)
+        setProgress(0)
+        const r = await slice(triangles(q.parts, s.bed), s, setProgress, abort.signal)
+        if (abort.signal.aborted) return
+        setSlices((list) => [...list, { parts: q.parts, settings: s, result: r }])
+      }
+      modal('All Plates')
+    } catch (e) {
+      if (!abort.signal.aborted) fail(e)
+    } finally {
+      if (job.current === abort) {
+        job.current = null
+        setWorking('')
+      }
+    }
+  }
+  const exportAll = async () => {
+    if (working) return
+    setWorking('Packing files')
+    try {
+      const files: Record<string, Uint8Array> = {}
+      const encoder = new TextEncoder()
+      for (const [i, q] of plates.entries()) {
+        let name = `${p.name} - ${plateName(q, i)}`.replace(/[/\\:*?"<>|]/g, '-')
+        if (Object.keys(files).some((f) => f.startsWith(name + '.'))) name += ` (${i + 1})`
+        const r = sliced(q.parts)
+        if (output === '3mf') {
+          if (plateState(q.parts, s.bed) !== 'empty')
+            files[name + '.3mf'] = new Uint8Array(await export3MF(triangles(q.parts)).arrayBuffer())
+        } else if (r?.gcode) files[name + '.gcode'] = encoder.encode(await plateGcode(i))
+      }
+      // 3MF is compressed already. G-code shrinks to about a third.
+      const data = await new Promise<Uint8Array>((resolve, reject) =>
+        zip(files, { level: output === '3mf' ? 0 : 6 }, (error, out) =>
+          error ? reject(error) : resolve(out),
+        ),
+      )
+      download(
+        new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
+        p.name + ' plates.zip',
+      )
+      close()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setWorking('')
+    }
+  }
   const compare = () => {
     if (!part || violation) {
       setToast('Place a model inside the build volume first.')
@@ -411,6 +647,18 @@ function App() {
     modal('Compare Presets')
   }
   const primary = () => (external ? prepare() : show ? modal(exportAction) : run())
+  // The workspace is made once, so it reaches the current plate handlers through this.
+  const plateEvents = useRef({ go, transfer: (_q: Part, _to: number) => {} })
+  plateEvents.current = {
+    go,
+    transfer: (q, to) => {
+      if (working) return
+      const next = transferPart(lastProject.current, q, to)
+      change(layout(next), q.id)
+      setTool('select')
+      setToast(`Moved to ${plateName(platesOf(next)[to], to)}.`)
+    },
+  }
   useEffect(() => {
     if (!host.current || !cube.current || !axes.current) return
     let workspace: Workspace
@@ -426,6 +674,11 @@ function App() {
         },
         zoom: setZoom,
         measured: setPoints,
+        plate: (i, id) => {
+          plateEvents.current.go(i)
+          if (id) setSelected(id)
+        },
+        transfer: (q, to) => plateEvents.current.transfer(q, to),
         inspect: (id, x, y) => {
           setSelected(id)
           setCoords([Math.min(x, innerWidth - 210), Math.max(4, Math.min(y, innerHeight - 423))])
@@ -454,8 +707,10 @@ function App() {
         layer,
         paths,
         solo,
+        color: tint,
+        moves,
       }),
-    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme],
+    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme, tint, moves],
   )
   useEffect(() => {
     restore()
@@ -511,8 +766,10 @@ function App() {
       if (!(e.target as Element).closest('[data-menu]')) setPopup('')
     }
     const onKey = (e: KeyboardEvent) => {
+      // The layer slider keeps its own arrow keys, but A still adds an action from it.
+      const field = (e.target as Element).matches('input,textarea,select')
       if (
-        (e.target as Element).matches('input,textarea,select') ||
+        (field && !((e.target as Element).matches('[type=range]') && e.key.toLowerCase() === 'a')) ||
         dialog ||
         document.querySelector('dialog[open]')
       )
@@ -541,6 +798,7 @@ function App() {
       if (k === 'l' && !e.altKey && !e.repeat) return modal('Project Library')
       if (k === 't' && !e.altKey && !e.repeat) return menu('themes')
       if (k === '?') modal('Workspace Guide')
+      if ((k === '[' || k === ']') && !external) go(plate + (k === '[' ? -1 : 1))
       if (k === 'f') home()
       if (k === '.') view.current?.focus()
       if (k === '+' || k === '=') view.current?.zoom(1.2)
@@ -549,6 +807,11 @@ function App() {
         if (k === 'arrowup' || k === 'arrowdown') {
           e.preventDefault()
           setLayer((n) => Math.max(1, Math.min(show.layers.length, n + (k === 'arrowup' ? 1 : -1))))
+        }
+        if (k === 'a' && !external && !e.altKey && !e.repeat) menu('layer-actions')
+        if (k === 'arrowleft' || k === 'arrowright') {
+          e.preventDefault()
+          insights.step(k === 'arrowright' ? 1 : -1)
         }
         return
       }
@@ -617,7 +880,16 @@ function App() {
               <MenuItem
                 icon={FilePlus2}
                 label="New Project"
-                onClick={() => replace({ ...p, name: 'Untitled', parts: [] })}
+                onClick={() =>
+                  replace({
+                    ...p,
+                    name: 'Untitled',
+                    parts: [],
+                    plates: undefined,
+                    active: undefined,
+                    actions: undefined,
+                  })
+                }
               />
               <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
               <MenuItem icon={FileCode2} label="Open G-Code…" onClick={openFile} />
@@ -628,6 +900,7 @@ function App() {
                 onClick={() => modal('Project Library')}
               />
               <MenuItem icon={Shapes} label="Sample Library" onClick={() => modal('Sample Library')} />
+              <MenuItem icon={FlaskConical} label="Calibration" onClick={() => modal('Calibration')} />
               <hr />
               <MenuItem icon={Pencil} label="Rename Project" onClick={() => modal('Rename Project')} />
               <MenuItem
@@ -649,6 +922,9 @@ function App() {
                 disabled={!part}
                 onClick={() => save('3mf')}
               />
+              {plates.length > 1 && (
+                <MenuItem icon={Layers3} label="All Plates" onClick={() => modal('All Plates')} />
+              )}
             </div>
           )}
         </div>
@@ -736,6 +1012,8 @@ function App() {
                   {p.parts.length > 0 && <hr />}
                   <MenuItem label="Import Model" icon={Plus} onClick={openFile} />
                   <MenuItem label="Sample Library" icon={Shapes} onClick={() => modal('Sample Library')} />
+                  <MenuItem label="Add Shape" icon={Box} onClick={() => modal('Add Shape')} />
+                  <MenuItem label="Add 3D Text" icon={Type} onClick={() => modal('Add 3D Text')} />
                 </section>
               )}
             </div>
@@ -755,6 +1033,16 @@ function App() {
               </button>
               {popup === 'actions' && <div className="floating menu pop action-menu">{actionItems}</div>}
             </div>
+          )}
+          {!external && !gpuError && (
+            <PlateBar
+              project={p}
+              sliced={sliced}
+              menu={popup === 'plates'}
+              toggle={() => menu('plates')}
+              go={go}
+              act={plateAction}
+            />
           )}
           <canvas
             className="cube"
@@ -870,6 +1158,23 @@ function App() {
                 {p.parts.length ? 'Show All' : 'Choose a File'}
               </button>
               <button onClick={() => modal('Sample Library')}>Browse Samples</button>
+              {!p.parts.length && <button onClick={() => modal('Add Shape')}>Add Shape</button>}
+            </div>
+          )}
+          {show && (
+            <div className="floating preview-dock">
+              {show.layers[0]?.seconds !== undefined && (
+                <LayerChart
+                  result={show}
+                  layer={layer}
+                  setLayer={(n) => {
+                    setPlaying(false)
+                    setLayer(n)
+                  }}
+                  minimum={external ? undefined : (s.expert?.minLayerTime ?? expertDefaults(s).minLayerTime)}
+                />
+              )}
+              <MoveScrubber insights={insights} result={show} layer={layer} />
             </div>
           )}
           {show && (
@@ -881,19 +1186,40 @@ function App() {
                 onClick={togglePlay}
               />
               <strong>
+                {band && (
+                  <i
+                    className="layer-swatch"
+                    style={{ background: band[layer - 1] }}
+                    title={'Filament at this layer: ' + band[layer - 1]}
+                  />
+                )}
                 Layer {layer} <small>/ {show.layers.length}</small>
               </strong>
-              <input
-                type="range"
-                aria-label="Layer"
-                min={1}
-                max={show.layers.length}
-                value={layer}
-                onChange={(e) => {
+              <LayerTrack
+                count={show.layers.length}
+                marks={
+                  external
+                    ? (external.actions ?? []).map((a) => ({ index: a.layer - 1, label: a.label }))
+                    : actionMarks(p.actions, show.layers)
+                }
+                band={band}
+                jump={(n) => {
                   setPlaying(false)
-                  setLayer(+e.target.value)
+                  setLayer(n)
                 }}
-              />
+              >
+                <input
+                  type="range"
+                  aria-label="Layer"
+                  min={1}
+                  max={show.layers.length}
+                  value={layer}
+                  onChange={(e) => {
+                    setPlaying(false)
+                    setLayer(+e.target.value)
+                  }}
+                />
+              </LayerTrack>
               <small>{show.layers[layer - 1]?.z} mm</small>
               <IconButton
                 label="Isolate Layer"
@@ -902,6 +1228,14 @@ function App() {
                 active={solo}
                 onClick={() => setSolo(!solo)}
               />
+              {!external && (
+                <AddLayerAction
+                  open={popup === 'layer-actions'}
+                  toggle={() => menu('layer-actions')}
+                  blocked={actionsBlocked(s)}
+                  add={addAction}
+                />
+              )}
             </div>
           )}
           <div className="view-tools" data-menu>
@@ -1024,9 +1358,47 @@ function App() {
             {external ? (
               <GcodePanel view={external} paths={paths} setPaths={setPaths} layer={layer} open={openFile} />
             ) : show ? (
-              <PreviewInfo p={p} result={show} paths={paths} setPaths={setPaths} compare={compare} />
+              <PreviewInfo
+                p={p}
+                result={show}
+                paths={paths}
+                setPaths={setPaths}
+                compare={compare}
+                plate={plates.length > 1 ? `${plateTitle} · ${plate + 1} of ${plates.length}` : undefined}
+              />
             ) : (
               <Inspector project={p} change={change} compare={compare} />
+            )}
+            {show && !external && (
+              <LayerActionList
+                actions={p.actions}
+                layers={result?.layers}
+                layer={layer}
+                settings={s}
+                color={p.color}
+                change={editActions}
+                jump={(n) => {
+                  setPlaying(false)
+                  setLayer(n)
+                }}
+                setMachine={setMachine}
+                applyAdvance={(value) => {
+                  change({ settings: { ...s, expert: { ...s.expert, pressureAdvance: Math.min(2, value) } } })
+                  setToast(`Pressure advance is now ${Math.min(2, value)}. Slice again to use it.`)
+                }}
+              />
+            )}
+            {show && (
+              <PreviewInsights
+                insights={insights}
+                result={show}
+                paths={paths}
+                setPaths={setPaths}
+                imported={!!external}
+                thumbnails={external || !show.gcode ? undefined : thumbnailSetting({ project: p })}
+                setThumbnails={(thumbnails) => change({ thumbnails })}
+                gramsPerMm={show.grams > 0 && show.meters > 0 ? show.grams / (show.meters * 1000) : 0}
+              />
             )}
           </div>
           <div className="slice-action">
@@ -1043,6 +1415,18 @@ function App() {
         </aside>
         {sheet && <button className="scrim" aria-label="Hide Settings" onClick={() => setSheet(false)} />}
       </main>
+      {dialog === 'Calibration' && (
+        <Calibration
+          project={p}
+          close={close}
+          create={addCalibration}
+          apply={(settings, message) => {
+            change({ settings })
+            close()
+            setToast(message + ' Slice again to use it.')
+          }}
+        />
+      )}
       {dialog === 'Project Library' && (
         <Library
           project={p}
@@ -1064,6 +1448,79 @@ function App() {
       {part && dialog === 'Auto Orient' && (
         <AutoOrient project={p} part={part} apply={(q) => applyParts([q])} close={close} />
       )}
+      {dialog === 'All Plates' && (
+        <PlateList
+          project={p}
+          sliced={sliced}
+          open={(i) => {
+            close()
+            go(i)
+          }}
+          sliceAll={sliceAll}
+          exportAll={exportAll}
+          close={close}
+        />
+      )}
+      {part && dialog === 'Make Copies' && (
+        <Copies
+          project={p}
+          part={part}
+          close={close}
+          apply={(next, added, moved, to) => {
+            change(layout(next), added[0]?.id)
+            setTool('select')
+            close()
+            setToast(
+              moved
+                ? spill(moved, to, next)
+                : added.length === 1
+                  ? 'One copy added.'
+                  : added.length + ' copies added.',
+            )
+          }}
+        />
+      )}
+      {part && dialog === 'Move to Plate' && (
+        <MoveToPlate
+          project={p}
+          part={part}
+          close={close}
+          move={(to) => {
+            try {
+              const next = movePart(p, part.id, to)
+              change(layout(next), next.parts.find((q) => !q.hidden)?.id)
+              setTool('select')
+              close()
+              setToast(`Moved to ${plateName(platesOf(next)[to], to)}.`)
+            } catch (e) {
+              close()
+              fail(e)
+            }
+          }}
+        />
+      )}
+      {dialog === 'Rename Plate' && (
+        <Dialog title={dialog} close={close}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              change(layout(renamePlate(p, plate, String(new FormData(e.currentTarget).get('title')))))
+              close()
+            }}
+          >
+            <input
+              aria-label="Plate name"
+              name="title"
+              defaultValue={plates[plate].name ?? ''}
+              placeholder={'Plate ' + (plate + 1)}
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              maxLength={60}
+            />
+            <button className="primary">Rename</button>
+          </form>
+        </Dialog>
+      )}
       {part && dialog === 'Cut' && <Cut project={p} part={part} apply={applyParts} close={close} />}
       {part && dialog === 'Split to Objects' && (
         <Split project={p} part={part} apply={applyParts} close={close} />
@@ -1071,6 +1528,7 @@ function App() {
       {part && dialog === 'Mesh Repair' && (
         <Repair project={p} part={part} apply={applyParts} close={close} />
       )}
+      <ModelingDialogs name={dialog} project={p} part={part} add={add} apply={applyParts} close={close} />
       {dialog === 'Sample Library' && (
         <Dialog title={dialog} close={close} wide>
           <div className="samples">
@@ -1082,8 +1540,7 @@ function App() {
             ))}
           </div>
           <p>
-            Open a sample on a fresh plate with your current printer and filament. Undo to return to this
-            plate.
+            Open a sample as a new project with your current printer and filament. Undo to return to this one.
           </p>
         </Dialog>
       )}
@@ -1129,12 +1586,14 @@ function App() {
               [House, 'Reset View', 'F'],
               [Palette, 'Themes', 'T'],
               [Archive, 'Project Library', 'L'],
+              [Layers3, 'Previous or Next Plate', '[ · ]'],
               [ScanSearch, 'Print Check', 'P'],
               [Orbit, 'Auto Orient', 'O'],
               [Ruler, 'Measure', 'D'],
               [Scissors, 'Cut', 'C'],
               [Rotate3D, 'Move, rotate, scale', 'M · R · S'],
               [LayoutGrid, 'Auto Arrange', 'A'],
+              [MapPinPlus, 'Add Layer Action in Preview', 'A'],
               [Keyboard, 'Slice or Export', key + 'Enter'],
             ] as const
           ).map(([Icon, label, hint]) => (
@@ -1217,11 +1676,14 @@ function App() {
               Object bounds overlap. Intersecting models may merge. Check the layer preview before printing.
             </p>
           )}
-          <p>
-            {output === 'klipper'
-              ? 'This file uses Klipper with relative extrusion. Confirm that your K1 has the stock START_PRINT and END_PRINT macros, and check temperatures and machine limits before printing.'
-              : 'Check the preview, temperatures and machine limits before printing. This file uses generic Marlin start and end commands with homing and relative extrusion. It has no custom leveling routine.'}
-          </p>
+          <MachineExportNote settings={s} />
+          {!usesCustomGcode(s) && (
+            <p>
+              {output === 'klipper'
+                ? 'This file uses Klipper with relative extrusion. Confirm that your K1 has the stock START_PRINT and END_PRINT macros, and check temperatures and machine limits before printing.'
+                : 'Check the preview, temperatures and machine limits before printing. This file uses generic Marlin start and end commands with homing and relative extrusion. It has no custom leveling routine.'}
+            </p>
+          )}
           <button className="primary" onClick={() => save('gcode')}>
             <Download />
             Download G-Code · {fmt(show.gcode.length / 1e6)} MB
@@ -1233,7 +1695,7 @@ function App() {
           <div className="floating progress">
             <LoaderCircle />
             <h3>{working}…</h3>
-            {working !== 'Importing' && (
+            {working !== 'Importing' && working !== 'Packing files' && (
               <>
                 {working !== 'Reading toolpaths' && (
                   <>

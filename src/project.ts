@@ -2,6 +2,7 @@ import { Box3, BufferGeometry, Euler, Matrix3, Matrix4, Quaternion, Vector3 } fr
 import { printers } from './printers'
 import { samples, type Sample } from './models'
 import type { Settings } from './engine'
+import type { LayerAction } from './engine/layerActions'
 
 export { printers }
 
@@ -17,12 +18,22 @@ export type Part = {
   scale: XYZ
   hidden?: boolean
 }
+export type Plate = { id: string; name?: string; parts: Part[]; actions?: LayerAction[] }
 export type Project = {
   name: string
+  /** Objects on the active plate. */
   parts: Part[]
+  /** Layer actions of the active plate, live like `parts`. */
+  actions?: LayerAction[]
   settings: Settings
   color: string
   price: number
+  /** Every plate in order, present once a project has more than one. The active
+   * entry's own `parts` may be stale: `parts` above is the live list. See plates.ts. */
+  plates?: Plate[]
+  active?: number
+  /** G-code thumbnail sizes such as '32x32,400x300', '' for none. Absent uses the printer's default. */
+  thumbnails?: string
 }
 export const materials = [
   { name: 'PLA', nozzleTemp: 205, bedTemp: 60, fan: 100, price: 20 },
@@ -88,20 +99,37 @@ export function initial(sample?: Sample): Project {
 export function demo() {
   return initial(samples[0])
 }
+// Bounds depend on the mesh, rotation and scale only. Sharing them lets copies,
+// moves and plate arrangement skip the pass over every vertex.
+type Oriented = { turn: Matrix4; x: number; y: number; z: number; size: XYZ }
+const oriented = new WeakMap<BufferGeometry, Map<string, Oriented>>()
+function orient(p: Part) {
+  let cache = oriented.get(p.geometry)
+  if (!cache) oriented.set(p.geometry, (cache = new Map()))
+  const key = p.rotation.join() + '|' + p.scale.join()
+  let hit = cache.get(key)
+  if (!hit) {
+    const turn = new Matrix4()
+      .makeRotationFromEuler(new Euler(...(p.rotation.map((a) => (a * Math.PI) / 180) as XYZ), 'ZYX'))
+      .scale(new Vector3(...p.scale))
+    const box = new Box3(),
+      v = new Vector3(),
+      pos = p.geometry.getAttribute('position')
+    for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(turn))
+    const center = box.getCenter(v)
+    hit = { turn, x: center.x, y: center.y, z: box.min.z, size: box.getSize(new Vector3()).toArray() }
+    // A rotate or scale drag passes through many values. Keep the recent ones only.
+    if (cache.size > 31) cache.clear()
+    cache.set(key, hit)
+  }
+  return hit
+}
 const transforms = new WeakMap<Part, { matrix: Matrix4; size: XYZ }>()
 export function placement(p: Part) {
   const cached = transforms.get(p)
   if (cached) return cached
-  const matrix = new Matrix4()
-    .makeRotationFromEuler(new Euler(...(p.rotation.map((a) => (a * Math.PI) / 180) as XYZ), 'ZYX'))
-    .scale(new Vector3(...p.scale))
-  const box = new Box3(),
-    v = new Vector3(),
-    pos = p.geometry.getAttribute('position')
-  for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(matrix))
-  const center = box.getCenter(v)
-  matrix.setPosition(p.x - center.x, p.y - center.y, -box.min.z)
-  const value = { matrix, size: box.getSize(v).toArray() as XYZ }
+  const { turn, x, y, z, size } = orient(p)
+  const value = { matrix: turn.clone().setPosition(p.x - x, p.y - y, -z), size: [...size] as XYZ }
   transforms.set(p, value)
   return value
 }
@@ -138,7 +166,8 @@ export function overlaps(p: Part, q: Part, gap = 0) {
     [w, h] = placement(q).size
   return Math.abs(p.x - q.x) < (x + w) / 2 + gap && Math.abs(p.y - q.y) < (y + h) / 2 + gap
 }
-export function arrange(parts: Part[], bed: XYZ, gap = 5) {
+// Deepest parts first, each in the first row that still has room across the bed.
+export function shelves(parts: Part[], bed: XYZ, gap = 5) {
   const visible = parts.filter((p) => !p.hidden).sort((a, b) => placement(b).size[1] - placement(a).size[1])
   const rows: { p: Part[]; width: number; height: number }[] = []
   for (const part of visible) {
@@ -151,6 +180,10 @@ export function arrange(parts: Part[], bed: XYZ, gap = 5) {
     row.width += w + (row.p.length ? gap : 0)
     row.p.push(part)
   }
+  return rows
+}
+export function arrange(parts: Part[], bed: XYZ, gap = 5) {
+  const rows = shelves(parts, bed, gap)
   const placed = new Map<string, Part>()
   let y = -(rows.reduce((a, b) => a + b.height + gap, 0) - gap) / 2
   for (const row of rows) {

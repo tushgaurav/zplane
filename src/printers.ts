@@ -10,6 +10,8 @@ export type Printer = {
   maxNozzle: number
   maxBed: number
   nozzles: readonly number[]
+  /** Defined by the user rather than built in. */
+  user?: true
 }
 
 const marlin = {
@@ -60,4 +62,24 @@ export const printers: Printer[] = [
 
 export function printerFor(name?: string) {
   return printers.find((p) => p.name === name)
+}
+
+// Built-in printers come from the list above. A user printer is defined by the
+// settings themselves so a project opens the same way in any browser.
+export function printerOf(s: Pick<Settings, 'printer' | 'machine'> & { bed?: Settings['bed'] }) {
+  const builtIn = printerFor(s.printer)
+  const d = s.machine?.definition
+  if (builtIn || !d || typeof s.printer !== 'string') return builtIn
+  const printer: Printer = {
+    name: s.printer,
+    bed: s.bed ?? [220, 220, 250],
+    output: d.flavor,
+    frame: 'custom',
+    retraction: d.retraction,
+    maxNozzle: d.maxNozzle,
+    maxBed: d.maxBed,
+    nozzles: d.nozzles,
+    user: true,
+  }
+  return printer
 }

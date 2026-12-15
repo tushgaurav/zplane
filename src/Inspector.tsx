@@ -22,10 +22,13 @@ import {
 } from 'lucide-react'
 import { ProcessTools } from './ProcessTools'
 import { automatic } from './engine/processSettings'
-import { printerFor, printers } from './printers'
+import { printerOf } from './printers'
 import { PrinterArt, BrandLogo } from './PrinterArt'
+import { PrinterDialog } from './PrinterDialog'
+import { FilamentDialog } from './FilamentDialog'
+import { filamentOf, flexible } from './engine/materials'
 import { Dialog, LayersArt, Num, Row, Select, Spool, Switch } from './controls'
-import { colors, materials, presets, duration, fmt, type Project, type XYZ } from './project'
+import { colors, materials, presets, duration, fmt, type Project } from './project'
 import type { Settings, SliceResult } from './engine'
 import { pathColors } from './geometry/toolpaths'
 
@@ -34,7 +37,7 @@ export function applyPreset(s: Settings, i: number): Settings {
   return {
     ...s,
     layerHeight: +(s.nozzle * factor).toFixed(2),
-    speed: s.material === 'TPU' ? Math.min(speed, 25) : speed,
+    speed: flexible(s.material) ? Math.min(speed, 25) : speed,
     walls,
     infill,
   }
@@ -51,7 +54,7 @@ export function Inspector({
   const [advanced, setAdvanced] = useState(false)
   const [modal, setModal] = useState('')
   const s = p.settings
-  const profile = printerFor(s.printer)!
+  const profile = printerOf(s)!
   const update = (o: Partial<Settings>) => change({ settings: { ...s, ...o } })
   const auto: Partial<Record<keyof Settings, number>> = automatic(s)
   const num = (
@@ -99,9 +102,9 @@ export function Inspector({
         <button className="equipment-btn" onClick={() => setModal('Filament')}>
           <Spool color={p.color} />
           <span>
-            <strong>Generic {s.material}</strong>
+            <strong>{filamentOf(s).name}</strong>
             <small>
-              1.75 mm <b>·</b> {s.nozzleTemp} °C
+              {filamentOf(s).diameter} mm <b>·</b> {s.nozzleTemp} °C
             </small>
           </span>
           <span className="swatch" style={{ background: p.color }} />
@@ -146,10 +149,18 @@ export function Inspector({
             <Select
               label="Infill pattern"
               value={s.pattern[0].toUpperCase() + s.pattern.slice(1)}
-              options={['Grid', 'Gyroid', 'Cubic', 'Rectilinear', 'Honeycomb', 'Triangles']}
+              options={['Grid', 'Gyroid', 'Cubic', 'Rectilinear', 'Honeycomb', 'Triangles', 'Crosshatch']}
               onChange={(v) => update({ pattern: v.toLowerCase() as Settings['pattern'] })}
             />
           </Row>
+          {toggle('spiral', 'Spiral vase', Cylinder)}
+          {s.spiral && (
+            <p className="vase-note">
+              Prints the bottom layers as a solid floor, then one outer wall that rises continuously. Wall
+              loops, infill, top layers and supports are ignored.
+            </p>
+          )}
+          {s.spiral && !advanced && num('bottomLayers', 'Bottom layers', Layers, 0, 50, '', 1, 0, true)}
           {advanced && (
             <>
               {num('topLayers', 'Top layers', GalleryVerticalEnd, 0, 50, '', 1, 0, true)}
@@ -169,9 +180,9 @@ export function Inspector({
               <Row label="Support style" icon={ChartNoAxesColumn}>
                 <Select
                   label="Support style"
-                  value={s.supportStyle === 'tree' ? 'Tree' : 'Grid'}
-                  options={['Grid', 'Tree']}
-                  onChange={(v) => update({ supportStyle: v === 'Tree' ? 'tree' : 'grid' })}
+                  value={{ grid: 'Grid', tree: 'Tree', organic: 'Organic' }[s.supportStyle ?? 'grid']}
+                  options={['Grid', 'Tree', 'Organic']}
+                  onChange={(v) => update({ supportStyle: v.toLowerCase() as Settings['supportStyle'] })}
                 />
               </Row>
               {num('supportAngle', 'Support angle', Scan, 0, 90, '°')}
@@ -210,207 +221,20 @@ export function Inspector({
     </>
   )
 }
-function PrinterDialog({ settings: s, done }: { settings: Settings; done: (s: Partial<Settings>) => void }) {
-  const [selected, setPrinter] = useState(printerFor(s.printer)!),
-    [diameter, setNozzle] = useState(s.nozzle),
-    [customBed, setCustomBed] = useState(s.bed)
-  const nozzle = selected.nozzles.includes(diameter) ? diameter : 0.4
-  const bed = selected.brand ? selected.bed : customBed
-  const expert = { ...s.expert }
-  if (nozzle !== s.nozzle) delete expert.lineWidth
-  const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
-  return (
-    <>
-      {(['Creality', 'Bambu Lab', undefined] as const).map((brand) => (
-        <section key={brand ?? 'custom'} className="printer-group" aria-label={brand ?? 'Custom'}>
-          {brand && (
-            <div className="printer-manufacturer">
-              <BrandLogo brand={brand} />
-            </div>
-          )}
-          <div className="choice-list">
-            {printers
-              .filter((pr) => pr.brand === brand)
-              .map((pr) => (
-                <button
-                  key={pr.name}
-                  aria-label={pr.name}
-                  aria-description={pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}
-                  aria-pressed={pr === selected}
-                  onClick={() => setPrinter(pr)}
-                >
-                  <PrinterArt frame={pr.frame} />
-                  <span>
-                    <strong>{pr.brand ? pr.name.slice(pr.brand.length + 1) : pr.name}</strong>
-                    <small>{pr.brand ? pr.bed.join(' × ') + ' mm' : 'Set your own build volume'}</small>
-                  </span>
-                  {pr === selected && <Check className="printer-check" />}
-                </button>
-              ))}
-          </div>
-        </section>
-      ))}
-      {!selected.brand &&
-        bed.map((n, i) => (
-          <Row key={i} label={['Width (X)', 'Depth (Y)', 'Height (Z)'][i]}>
-            <Num
-              label={'Bed ' + 'XYZ'[i]}
-              unit="mm"
-              value={n}
-              min={10}
-              max={2000}
-              onChange={(n) => {
-                const a = [...bed] as XYZ
-                a[i] = n
-                setCustomBed(a)
-              }}
-            />
-          </Row>
-        ))}
-      <Row label="Nozzle diameter">
-        <Select
-          label="Nozzle diameter"
-          options={selected.nozzles.map((x) => x + ' mm')}
-          value={nozzle + ' mm'}
-          onChange={(v) => setNozzle(parseFloat(v))}
-        />
-      </Row>
-      <p className="printer-note">
-        {selected.output === '3mf'
-          ? 'Preview layers here. Export the model as 3MF and slice it in Bambu Studio to print. Print settings stay in Zplane.'
-          : selected.output === 'klipper'
-            ? 'For a stock K1 with Klipper. Check that your printer supports the START_PRINT and END_PRINT macros.'
-            : 'Generic Marlin G-code for a single extruder with 1.75 mm filament. Check your machine limits and start sequence before printing.'}
-      </p>
-      {clamped && (
-        <p className="caution">
-          This profile will lower the nozzle or bed temperature. Check your filament settings before slicing.
-        </p>
-      )}
-      <button
-        className="primary"
-        onClick={() =>
-          done({
-            printer: selected.name,
-            expert: Object.keys(expert).length ? expert : undefined,
-            nozzle,
-            bed,
-            layerHeight: nozzle === s.nozzle ? s.layerHeight : +(nozzle * 0.5).toFixed(2),
-            nozzleTemp: Math.min(s.nozzleTemp, selected.maxNozzle),
-            bedTemp: Math.min(s.bedTemp, selected.maxBed),
-            retraction: selected.name === s.printer || !selected.brand ? s.retraction : selected.retraction,
-          })
-        }
-      >
-        Apply Printer
-      </button>
-    </>
-  )
-}
-function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) => void }) {
-  const profile = printerFor(p.settings.printer)!
-  const [s, set] = useState(p.settings),
-    [color, setColor] = useState(p.color),
-    [price, setPrice] = useState(p.price)
-  return (
-    <>
-      <div className="material-choices">
-        {materials.map((m) => (
-          <button
-            key={m.name}
-            aria-pressed={m.name === s.material}
-            onClick={() => {
-              set({
-                ...s,
-                material: m.name,
-                nozzleTemp: m.nozzleTemp,
-                bedTemp: Math.min(m.bedTemp, profile.maxBed),
-                fan: m.fan,
-                speed: m.name === 'TPU' ? 25 : s.material === 'TPU' ? 50 : s.speed,
-              })
-              setPrice(m.price)
-            }}
-          >
-            {m.name}
-          </button>
-        ))}
-      </div>
-      <h4>Filament color</h4>
-      <div className="palette">
-        {colors.map((c) => (
-          <button
-            key={c}
-            aria-label={'Choose ' + c}
-            className="swatch"
-            style={{ background: c }}
-            aria-pressed={c === color}
-            onClick={() => setColor(c)}
-          >
-            {c === color && <Check />}
-          </button>
-        ))}
-        <label className="custom-color">
-          <input
-            aria-label="Custom color"
-            type="color"
-            value={color}
-            onChange={(e) => setColor(e.target.value)}
-          />
-        </label>
-      </div>
-      <Row label="Nozzle temperature" icon={Thermometer}>
-        <Num
-          label="Nozzle temperature"
-          value={s.nozzleTemp}
-          min={150}
-          max={profile.maxNozzle}
-          unit="°C"
-          onChange={(nozzleTemp) => set({ ...s, nozzleTemp })}
-        />
-      </Row>
-      <Row label="Bed temperature" icon={Thermometer}>
-        <Num
-          label="Bed temperature"
-          value={s.bedTemp}
-          max={profile.maxBed}
-          unit="°C"
-          onChange={(bedTemp) => set({ ...s, bedTemp })}
-        />
-      </Row>
-      <Row label="Cost per kilogram" icon={Coins}>
-        <Num
-          label="Cost per kilogram"
-          value={price}
-          unit="USD"
-          decimals={2}
-          step={0.5}
-          max={10000}
-          onChange={setPrice}
-        />
-      </Row>
-      <p>
-        Check your printer and filament limits. Zplane accepts up to {profile.maxNozzle} °C at the nozzle and{' '}
-        {profile.maxBed} °C on the bed.
-      </p>
-      <button className="primary" onClick={() => done({ color, price, settings: s })}>
-        Apply Filament
-      </button>
-    </>
-  )
-}
-
 export function PreviewInfo({
   result: r,
   p,
   paths,
   setPaths,
   compare,
+  plate,
 }: {
   result: SliceResult
   p: Project
   paths: boolean[]
   setPaths: (a: boolean[]) => void
   compare: () => void
+  plate?: string
 }) {
   const s = p.settings
   return (
@@ -430,10 +254,15 @@ export function PreviewInfo({
           Cost<strong>${((p.price * r.grams) / 1000).toFixed(2)}</strong>
         </div>
       </div>
+      {plate && (
+        <Row label="Plate">
+          <strong>{plate}</strong>
+        </Row>
+      )}
       <Row label="Printer">
         <strong>{s.printer}</strong>
       </Row>
-      <Row label={'Generic ' + s.material}>
+      <Row label={filamentOf(s).name}>
         <strong>{fmt(r.meters, 2)} m</strong>
       </Row>
       <Row label="Layers">
@@ -445,7 +274,6 @@ export function PreviewInfo({
         <ChartNoAxesColumn />
         Compare Presets
       </button>
-      <PathFilters paths={paths} setPaths={setPaths} />
       {r.warnings.map((w, i) => (
         <p key={i}>{w}</p>
       ))}

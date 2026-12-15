@@ -1,6 +1,7 @@
 import { Box3, ShapeUtils, Vector2, Vector3 } from 'three'
 import { checkMesh, MAX_TRIANGLES } from '../io/mesh'
 import type { XYZ } from '../project'
+import type { BooleanOp } from './editSolid'
 
 export interface RepairReport {
   welded: number
@@ -17,6 +18,9 @@ export type EditRequest =
   | { kind: 'repair'; points: Float32Array; fill: boolean; scale: XYZ }
   | { kind: 'split'; points: Float32Array; limit: number }
   | { kind: 'cut'; points: Float32Array; height: number }
+  | { kind: 'boolean'; points: Float32Array; tool: Float32Array; op: BooleanOp; names: [string, string] }
+  | { kind: 'text'; text: string; size: number; depth: number }
+  | { kind: 'simplify'; points: Float32Array; target: number }
 
 export type Edited = { meshes: Float32Array[]; report?: RepairReport }
 export type EditResponse = Edited | { error: string }

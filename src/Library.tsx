@@ -5,6 +5,7 @@ import { deleteEntry, listEntries, putEntry, readEntry, type Entry } from './io/
 import { pack, unpack } from './io/serialize'
 import { saveProject } from './io'
 import { partId, type Project } from './project'
+import { countParts } from './plates'
 import './library.css'
 
 type Action = { kind: 'save' } | { kind: 'delete' | 'replace'; entry: Entry }
@@ -66,7 +67,7 @@ export function Library({
             image: capture(),
             date: Date.now(),
             printer: project.settings.printer ?? '',
-            count: project.parts.length,
+            count: countParts(project),
           },
           pack({ ...project, name: title }),
         )
@@ -105,8 +106,8 @@ export function Library({
                   />
                 </label>
                 <p>
-                  Save a copy of the current plate and settings in this browser. Future edits won’t change
-                  this copy.
+                  Save a copy of this project, with every plate and its settings, in this browser. Future
+                  edits won’t change this copy.
                 </p>
               </>
             ) : (
