@@ -127,6 +127,9 @@ import {
   type LayerAction,
 } from './engine/layerActions'
 import type { MachineSettings } from './engine/types'
+import { LayerChart, MoveScrubber, PreviewInsights, usePreviewInsights } from './PreviewTools'
+import { expertDefaults } from './engine/processSettings'
+import { thumbnailSetting } from './io/thumbnailExport'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -203,6 +206,8 @@ function App() {
   // Filament color per layer, shown only once a plate has a filament change.
   const colorsByLayer = show && !external ? filamentColors(p.actions, show.layers, p.color) : undefined
   const band = colorsByLayer?.some((c) => c !== p.color) ? colorsByLayer : undefined
+  const insights = usePreviewInsights(show || undefined, layer, paths),
+    { color: tint, moves } = insights
   const output = printerOf(s)?.output
   const exportAction = output === '3mf' ? 'Export 3MF' : 'Export G-Code'
   const violation = visible.find((q) => outside(q, s.bed))
@@ -684,8 +689,10 @@ function App() {
         layer,
         paths,
         solo,
+        color: tint,
+        moves,
       }),
-    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme],
+    [p, selected, tool, grid, overhangs, show, layer, paths, solo, appearance.theme, tint, moves],
   )
   useEffect(() => {
     restore()
@@ -784,6 +791,10 @@ function App() {
           setLayer((n) => Math.max(1, Math.min(show.layers.length, n + (k === 'arrowup' ? 1 : -1))))
         }
         if (k === 'a' && !external && !e.altKey && !e.repeat) menu('layer-actions')
+        if (k === 'arrowleft' || k === 'arrowright') {
+          e.preventDefault()
+          insights.step(k === 'arrowright' ? 1 : -1)
+        }
         return
       }
       if (k === 'delete' || k === 'backspace') {
@@ -1133,6 +1144,22 @@ function App() {
             </div>
           )}
           {show && (
+            <div className="floating preview-dock">
+              {show.layers[0]?.seconds !== undefined && (
+                <LayerChart
+                  result={show}
+                  layer={layer}
+                  setLayer={(n) => {
+                    setPlaying(false)
+                    setLayer(n)
+                  }}
+                  minimum={external ? undefined : (s.expert?.minLayerTime ?? expertDefaults(s).minLayerTime)}
+                />
+              )}
+              <MoveScrubber insights={insights} result={show} layer={layer} />
+            </div>
+          )}
+          {show && (
             <div className="floating layer-control">
               <IconButton
                 label={playing ? 'Pause' : 'Play Layers'}
@@ -1341,6 +1368,18 @@ function App() {
                   change({ settings: { ...s, expert: { ...s.expert, pressureAdvance: Math.min(2, value) } } })
                   setToast(`Pressure advance is now ${Math.min(2, value)}. Slice again to use it.`)
                 }}
+              />
+            )}
+            {show && (
+              <PreviewInsights
+                insights={insights}
+                result={show}
+                paths={paths}
+                setPaths={setPaths}
+                imported={!!external}
+                thumbnails={external || !show.gcode ? undefined : thumbnailSetting({ project: p })}
+                setThumbnails={(thumbnails) => change({ thumbnails })}
+                gramsPerMm={show.grams > 0 && show.meters > 0 ? show.grams / (show.meters * 1000) : 0}
               />
             )}
           </div>

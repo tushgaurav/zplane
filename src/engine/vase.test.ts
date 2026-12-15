@@ -108,7 +108,8 @@ test('every vase extrusion keeps its print feed rate and the file agrees with th
     assert.equal(steps.filter((s) => s.f < 1200).length, 0)
     assert.ok(steps.filter((s) => s.layer > 3).every((s) => s.f === 3000))
     const seconds = steps.reduce((total, s) => total + (length(s) / s.f) * 60, 0)
-    assert.ok(seconds > r.seconds * 0.6 && seconds < r.seconds * 1.05, `${seconds} against ${r.seconds}`)
+    // Feed rates alone leave out acceleration, which slows the floor's short solid lines most.
+    assert.ok(seconds > r.seconds * 0.5 && seconds < r.seconds * 1.05, `${seconds} against ${r.seconds}`)
     assert.ok(close(r.meters * 1000, sum(steps), 0.01))
   }
 })

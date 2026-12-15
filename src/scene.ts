@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { layOnFace, placement, outside, type XYZ, type Part, type Project } from './project'
 import type { Theme } from './ThemePicker'
 import type { SliceResult } from './engine'
+import type { ColorMode } from './geometry/insights'
 
 export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'face' | 'measure'
 export type View = 'home' | 'top' | 'front' | 'right' | 'back' | 'left' | 'bottom'
@@ -19,6 +20,10 @@ export type SceneState = {
   paths: boolean[]
   solo: boolean
   overhangs: boolean
+  /** Continuous color mode and its range. Absent colors by feature. */
+  color?: { mode: ColorMode; low: number; high: number }
+  /** Draw the current layer up to this many moves and show the nozzle there. */
+  moves?: number
 }
 export type MeasurementPoint = { position: XYZ; x: number; y: number }
 type Events = {
@@ -572,7 +577,9 @@ export class Workspace {
       this.view('home')
       if (s.importedBounds) this.focus()
     }
-    this.previewPaths?.update(s.layer, s.solo, s.paths)
+    if (this.previewPaths && (last?.color !== s.color || last?.preview !== s.preview || resized))
+      this.previewPaths.colorize(s.color?.mode ?? 'feature', s.color?.low, s.color?.high)
+    this.previewPaths?.update(s.layer, s.solo, s.paths, s.moves)
     this.draw()
   }
   private pointRay(e: MouseEvent) {

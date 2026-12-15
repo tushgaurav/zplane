@@ -18,6 +18,8 @@ export type ChainOptions = {
   accel: number
   jerk: number
   retract: number
+  /** The layer time the kernel slows small layers down to, s. Chaining never takes a layer below it. */
+  minLayerTime?: number
 }
 /** Totals for a print: seconds from the model below and counts. `saved` is what chaining removed. */
 export type ChainStats = { travel: number; retracts: number; savedTravel: number; savedRetracts: number }
@@ -38,6 +40,8 @@ type Path = {
   y: number[]
   e: string[]
   feed: number[]
+  /** Printed at one feed rate, so it may run backwards. */
+  even?: boolean
 }
 type Run = { from: [number, number]; paths: Path[] }
 type Template = { before: string[]; after: string[] }
@@ -49,7 +53,7 @@ const longest = 1500
 // A straight move of length d that starts and ends at speed v0 and may reach v.
 function ramp(d: number, v: number, a: number, v0: number) {
   if (!(d > 0)) return 0
-  if (v0 >= v) return d / v
+  if (v0 >= v || !(a > 0)) return d / Math.max(v, 1e-9)
   const peak = Math.sqrt(v0 * v0 + a * d)
   return peak <= v ? (2 * (peak - v0)) / a : (2 * (v - v0)) / a + (d - (v * v - v0 * v0) / a) / v
 }
@@ -128,7 +132,8 @@ function order({ from, paths }: Run, o: ChainOptions, cross: Crosses | undefined
         end = p.x.length - 1
       offer((p.x[0] - x) ** 2 + (p.y[0] - y) ** 2, i, 0)
       // Only a path printed at one feed rate can run backwards.
-      if (p.feed.every((f) => f === p.feed[0])) offer((p.x[end] - x) ** 2 + (p.y[end] - y) ** 2, i, 1)
+      if ((p.even ??= p.feed.every((f) => f === p.feed[0])))
+        offer((p.x[end] - x) ** 2 + (p.y[end] - y) ** 2, i, 1)
     }
     let best = 0
     if (cross && near[0] >= o.minTravel * o.minTravel) {
@@ -244,7 +249,9 @@ export function chainFills(
     from: [number, number] = [NaN, NaN],
     target = '',
     // 1 retracted, 2 lifted, 3 travelled, 4 lowered, 5 primed.
-    stage = 0
+    stage = 0,
+    // The layer's time at its feed rates alone, which is less than it takes.
+    naive = 0
   const end = () => {
     if (run && run.paths.length > 1) runs.push(run)
     run = undefined
@@ -263,6 +270,8 @@ export function chainFills(
       tail = words[words.length - 1],
       f = tail[0] === 'F' ? Number(tail.slice(1)) : undefined
     if (f !== undefined) feed = f
+    if (a[0] === 'X' && feed > 0)
+      naive += (far(x, y, Number(a.slice(1)), Number(b?.slice(1))) || 0) / (feed / 60)
     if (a[0] === 'X') {
       if (b?.[0] !== 'Y') odd = true
       const nx = Number(a.slice(1)),
@@ -333,6 +342,7 @@ export function chainFills(
       record++
     } else if (a[0] === 'E' && a[1] === '-') {
       stats.retracts++
+      naive += o.retract
       if (fill && words.length === 3 && !stage) {
         start = i
         from = [x, y]
@@ -361,6 +371,9 @@ export function chainFills(
   if (odd || !runs.length) return layer.gcode
   let changed = false,
     crosses: Crosses | undefined
+  // A layer the kernel slowed for cooling must keep its time. The feed-rate time is short of
+  // the real one, so this keeps such layers whole and leaves larger layers above the minimum.
+  const budget = { seconds: o.minLayerTime ? naive - o.minLayerTime : Infinity }
   // Built for the first fill that needs it. Fills never move these records.
   const cross: Crosses | undefined = o.inside
     ? (ax, ay, bx, by) => (crosses ??= barriers(p, solid, cx, cy))(ax, ay, bx, by)
@@ -370,7 +383,7 @@ export function chainFills(
       const paths = whole.paths.slice(k, k + longest)
       const before = whole.paths[k - 1]
       const piece: Run = { from: before ? [before.x.at(-1)!, before.y.at(-1)!] : whole.from, paths }
-      if (paths.length > 1 && chain(piece, lines, layer, o, stats, template, travelFeed, cross))
+      if (paths.length > 1 && chain(piece, lines, layer, o, stats, template, travelFeed, cross, budget))
         changed = true
     }
   return changed ? lines.flat().join('\n') : layer.gcode
@@ -387,6 +400,7 @@ function chain(
   template: Template | undefined,
   travelFeed: string,
   cross: Crosses | undefined,
+  budget: { seconds: number },
 ) {
   const { paths } = run,
     p = layer.paths,
@@ -428,8 +442,9 @@ function chain(
     return { q, flip, retract }
   })
   // Also true of a fill that comes out as it went in.
-  if (now + nowRetracts * o.retract >= was + wasRetracts * o.retract || (nowRetracts && !template))
-    return false
+  const saving = was + wasRetracts * o.retract - (now + nowRetracts * o.retract)
+  if (saving <= 0 || saving > budget.seconds || (nowRetracts && !template)) return false
+  budget.seconds -= saving
 
   const text: string[] = []
   // Each path owns the records from its travel up to the next path's travel.

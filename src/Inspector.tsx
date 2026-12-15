@@ -274,7 +274,6 @@ export function PreviewInfo({
         <ChartNoAxesColumn />
         Compare Presets
       </button>
-      <PathFilters paths={paths} setPaths={setPaths} />
       {r.warnings.map((w, i) => (
         <p key={i}>{w}</p>
       ))}

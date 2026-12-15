@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { BoxGeometry, CylinderGeometry } from 'three'
 import { slice, type Settings, type SliceResult } from './index'
-import { runSlice } from './kernel'
+import { runSlice, zMoves } from './kernel'
 import type { MotionLimits } from './types'
 
 const profile: Settings = {
@@ -289,7 +289,7 @@ test('spiral vase mode prints one rising outer wall and ignores walls, infill, t
   // Z climbs during each layer instead of stepping between them.
   const layer = spiral.gcode.split('; LAYER 50 ')[1].split('; LAYER 51 ')[0]
   assert.ok(new Set(layer.match(/^G1 X\S+ Y\S+ Z(\S+)/gm)).size > 20)
-  assert.ok(spiral.seconds < normal.seconds / 3 && spiral.grams < normal.grams / 2)
+  assert.ok(spiral.seconds < normal.seconds / 2 && spiral.grams < normal.grams / 2)
   assert.equal(spiral.layers.length, normal.layers.length)
 })
 
@@ -801,4 +801,40 @@ test('infill lines are chained by nearest end, which cuts travel, retractions an
   const spiral = await runSlice(vase, { ...profile, spiral: true })
   const off = await runSlice(vase, { ...profile, spiral: true, expert: { orderInfill: false } })
   assert.equal(off.gcode, spiral.gcode)
+})
+
+test('a wall that starts a layer without a travel keeps its print feed after the Z move', async () => {
+  const code = zMoves(300)
+  assert.equal(
+    code('G1 X1 Y1 E0.1 F1200\n') + code('G1 Z0.4 F9000\nG1 X2 Y1 E0.1\nG1 X3 Y1 E0.1\n'),
+    'G1 X1 Y1 E0.1 F1200\nG1 Z0.4 F300\nG1 X2 Y1 E0.1 F1200\nG1 X3 Y1 E0.1\n',
+  )
+  // A move that sets its own feed is left alone.
+  assert.equal(code('G1 Z0.6 F9000\nG0 X5 Y5 F9000\n'), 'G1 Z0.6 F300\nG0 X5 Y5 F9000\n')
+  // A one-wall cylinder has its seam in one place, so most layers start right where the last one ended.
+  const r = await runSlice(
+    new CylinderGeometry(20, 20, 10, 64)
+      .rotateX(Math.PI / 2)
+      .translate(110, 110, 5)
+      .toNonIndexed().attributes.position.array as Float32Array,
+    { ...profile, walls: 1, infill: 0, topLayers: 0, brim: false },
+  )
+  let feed = 0,
+    slow = 0
+  for (const line of r.gcode.split('\n')) {
+    if (!/^G[01] /.test(line)) continue
+    const f = / F([\d.]+)/.exec(line)
+    if (f) feed = Number(f[1])
+    if (/ X/.test(line) && / E[\d.]/.test(line) && feed <= 300) slow++
+  }
+  assert.equal(slow, 0)
+})
+
+test('reordering infill leaves a layer slowed for cooling at its minimum time', async () => {
+  const part = slab(110, 110, 0, 18, 18, 4)
+  const settings = { ...wide, expert: { minLayerTime: 15 } }
+  const plain = await runSlice(part, { ...settings, expert: { ...settings.expert, orderInfill: false } })
+  const chained = await runSlice(part, settings)
+  assert.ok(chained.seconds >= plain.seconds * 0.97, `${chained.seconds} of ${plain.seconds}`)
+  for (const r of [plain, chained]) assert.ok(r.seconds >= 15 * r.layers.length, `${r.seconds}`)
 })

@@ -64,6 +64,7 @@ type Move = {
   e: number
   extruding: boolean
   f: number
+  z: number
   type: string
   retracted: boolean
 }
@@ -71,7 +72,8 @@ type Move = {
 function read(gcode: string) {
   const moves: Move[] = []
   const at = [NaN, NaN]
-  let f = 0,
+  let z = NaN,
+    f = 0,
     type = '',
     retracted = false,
     retracts = 0,
@@ -88,6 +90,7 @@ function read(gcode: string) {
       continue
     }
     f = word('F') ?? f
+    z = word('Z') ?? z
     const x = word('X'),
       e = word('E') ?? 0,
       // A move too short for its plastic to show in five decimals still extrudes.
@@ -106,7 +109,7 @@ function read(gcode: string) {
     }
     const to = [x, word('Y')!]
     if (extruding) assert.ok(!retracted, 'extruding while retracted: ' + line)
-    moves.push({ from: [...at], to, e, extruding, f, type, retracted })
+    moves.push({ from: [...at], to, e, extruding, f, z, type, retracted })
     at[0] = to[0]
     at[1] = to[1]
   }
@@ -114,10 +117,11 @@ function read(gcode: string) {
   return { moves, retracts, other, end: at }
 }
 const length = (m: Move) => Math.hypot(m.to[0] - m.from[0], m.to[1] - m.from[1])
-// An extrusion whatever its direction: sorted end points, amount and feed rate.
+// An extrusion whatever its direction: sorted end points, height, amount and feed rate.
 const key = (m: Move) =>
   [
     [m.from.map((v) => v.toFixed(3)).join(','), m.to.map((v) => v.toFixed(3)).join(',')].sort().join('>'),
+    m.z.toFixed(3),
     m.e,
     m.f,
     m.type,
@@ -296,4 +300,73 @@ test('a layer the pass does not understand is returned untouched', () => {
     widths = new Float32Array(5)
   assert.equal(chainFills({ gcode, paths, widths }, options, chainStats()), gcode)
   assert.ok(paths.every((v) => v === 0))
+})
+
+test('a fill of more than 1500 lines is ordered in pieces', () => {
+  // One sparse fill of 1,600 lines, each printed left to right after a travel back.
+  const lines = ['G1 Z0.4 F300', ';TYPE:Sparse infill'],
+    records: number[] = [],
+    widths: number[] = []
+  let x = 100,
+    y = 100
+  const move = (nx: number, ny: number, e: boolean) => {
+    records.push(x - 110, y - 110, 0.4, e ? 1 : 0, nx - 110, ny - 110, 0.4, e ? 3 : 0)
+    widths.push(e ? 0.45 : 0)
+    lines.push(
+      e
+        ? `G1 X${nx.toFixed(3)} Y${ny.toFixed(3)} E0.30000 F1200`
+        : `G0 X${nx.toFixed(3)} Y${ny.toFixed(3)} F9000`,
+    )
+    x = nx
+    y = ny
+  }
+  for (let k = 0; k < 1600; k++) {
+    move(100, 100 + k * 0.025, false)
+    move(110, 100 + k * 0.025, true)
+  }
+  lines.push(';TYPE:Outer wall')
+  move(90, 90, false)
+  move(130, 90, true)
+  const layer = {
+    gcode: lines.join('\n'),
+    paths: new Float32Array(records),
+    widths: new Float32Array(widths),
+  }
+  const r = check([layer], { ...options, minTravel: 50 })
+  assert.equal(r.changed, 1)
+  assert.ok(r.fillAfter < r.fillBefore * 0.05, `${r.fillAfter} of ${r.fillBefore}`)
+})
+
+test('a layer slowed to its minimum time keeps it, and larger layers stay above it', async () => {
+  // Time at the feed rates written, which is what the pass budgets with.
+  const feedTime = (gcode: string) => {
+    let t = 0
+    for (const m of read(gcode).moves) if (m.f > 0 && !Number.isNaN(m.from[0])) t += length(m) / (m.f / 60)
+    return t
+  }
+  for (const [part, minLayerTime] of [
+    [box(18, 18, 2), 15],
+    [box(60, 30, 2), 0],
+  ] as const) {
+    // The kernel slows the small part's layers to 15 s.
+    const layers = await kernelLayers(part, {
+      ...profile,
+      infill: 40,
+      expert: { minLayerTime: minLayerTime || 1 },
+    })
+    const before = layers.map((l) => feedTime(l.gcode))
+    // For the large part, a minimum just under its quickest layer.
+    const min = minLayerTime || Math.min(...before) - 1
+    const stats = chainStats()
+    let kept = 0
+    for (const [i, layer] of layers.entries()) {
+      const gcode = chainFills(layer, { ...options, minLayerTime: min }, stats)
+      const after = feedTime(gcode)
+      if (gcode === layer.gcode) kept++
+      if (before[i] < min) assert.equal(gcode, layer.gcode, `layer ${i}`)
+      else assert.ok(after >= min - 1e-6 && after <= before[i] + 1e-6, `layer ${i}: ${after} of ${before[i]}`)
+    }
+    if (minLayerTime) assert.ok(kept > layers.length * 0.8, `${kept} of ${layers.length}`)
+    else assert.ok(stats.savedTravel > 0)
+  }
 })

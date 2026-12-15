@@ -110,6 +110,16 @@ export interface Layer {
   widths: Float32Array
   /** Bead height in mm for imported G-code. Sliced layers use the configured layer height. */
   height?: number
+  /** Commanded feed rate in mm/s, one per move. Absent when the source states none. */
+  speeds?: Float32Array
+  /** Volumetric flow in mm³/s at the commanded feed rate, one per move. 0 for travel. */
+  flows?: Float32Array
+  /** Modeled seconds for the layer, including retraction and Z moves. */
+  seconds?: number
+  /** Seconds per feature slot: roles 0 to 6, then 7 for retraction, Z moves and waits. */
+  roleTime?: Float32Array
+  /** Filament in mm per feature slot. */
+  roleFilament?: Float32Array
 }
 
 export interface SliceResult {
@@ -119,6 +129,8 @@ export interface SliceResult {
   meters: number
   layers: Layer[]
   warnings: string[]
+  /** Zplane's own motion model total before layer and feature times were scaled to `seconds`. */
+  modelSeconds?: number
 }
 
 export type Job = { triangles: Float32Array; settings: Settings; estimatesOnly?: boolean }

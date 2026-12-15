@@ -5,6 +5,8 @@ import { expandGcode, type GcodeContext } from './machine'
 import { validate } from './validate'
 import { finishVase } from './vase'
 import { chainFills, chainStats, savedSeconds } from './chain'
+import { measureLayer, type Cursor } from './insights'
+import { Planner, kernelLimits } from './motion'
 import { createSlicer, type SliceLayer } from 'three-slicer'
 import type { Layer, Settings, SliceResult } from './types'
 
@@ -251,6 +253,8 @@ function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: n
       .slice(0, start)
       .split('\n')
       .filter((line) => line.startsWith('; ') && !line.includes('no G28')),
+    // Ends the summary. Thumbnails go here at export, ahead of the start G-code and its label.
+    '',
     ...(custom.start !== undefined
       ? // The toolpaths need absolute XY and relative E whatever the custom block did.
         [
@@ -306,6 +310,80 @@ function preparePrint(chunks: string[], s: Settings, layers: Layer[], seconds: n
   return chunks.join('')
 }
 
+/** Seconds for each chunk of G-code, timed in order with the kernel's machine limits. */
+function chunkSeconds(chunks: string[], limits: object) {
+  const planner = new Planner(kernelLimits(limits as Record<string, number>))
+  const cursor: Cursor = { x: 0, y: 0, z: 0, f: 0 }
+  const empty = new Float32Array(0)
+  return chunks.map((gcode) =>
+    measureLayer(gcode, empty, planner, cursor, 1).roleTime.reduce((a, t) => a + t, 0),
+  )
+}
+
+// The kernel's per-layer times do not line up with its layers one to one, and its
+// per-role split is empty, so time every move with the same machine limits and
+// scale the model to the kernel's total. The scale stays within a few percent.
+function attachMotion(
+  chunks: { gcode: string; layer?: Layer }[],
+  limits: object,
+  total: number,
+  diameter: number,
+) {
+  const planner = new Planner(kernelLimits(limits as Record<string, number>))
+  const cursor: Cursor = { x: 0, y: 0, z: 0, f: 0 }
+  const section = Math.PI * (diameter / 2) ** 2
+  const empty = new Float32Array(0)
+  let modeled = 0,
+    unmatched = 0
+  const measured = chunks.map(({ gcode, layer }) => {
+    const motion = measureLayer(gcode, layer?.segments ?? empty, planner, cursor, section)
+    modeled += motion.roleTime.reduce((sum, t) => sum + t, 0)
+    return { motion, layer }
+  })
+  const scale = modeled > 0 && total > 0 ? total / modeled : 1
+  // Startup and the footer belong to the nearest layer so the layer times add up to the total.
+  let carry = new Float32Array(8)
+  let last: Layer | undefined
+  for (const { motion, layer } of measured) {
+    if (!layer) {
+      motion.roleTime.forEach((t, i) => ((last?.roleTime ?? carry)[i] += t * scale))
+      continue
+    }
+    const roleTime = motion.roleTime.map((t, i) => t * scale + carry[i])
+    carry = new Float32Array(8)
+    layer.speeds = motion.speeds
+    layer.flows = motion.flows
+    layer.roleFilament = motion.roleFilament
+    layer.roleTime = roleTime
+    unmatched += motion.unmatched
+    last = layer
+  }
+  for (const { layer } of measured) if (layer) layer.seconds = layer.roleTime!.reduce((sum, t) => sum + t, 0)
+  return { modeled, unmatched }
+}
+
+/** Rewrites the kernel's layer changes, one chunk at a time and in order. The kernel moves Z
+ * at the XY travel feed, so cap pure Z moves at `zFeed`. It also does not count that feed as
+ * the current one, and can start the next layer's first wall without a feed of its own when
+ * no travel comes first. That wall would print at the Z feed, so give it the feed the kernel
+ * meant, which is the one it timed. */
+export function zMoves(zFeed: number) {
+  let feed: string | undefined,
+    after = false
+  return (text: string) =>
+    text.replace(/^G[01] [^\n;]*/gm, (line) => {
+      if (/^G1 Z[\d.]+ F[\d.]+$/.test(line)) {
+        after = true
+        return line.replace(/F[\d.]+$/, 'F' + zFeed)
+      }
+      const f = / F([\d.]+)/.exec(line)
+      if (f) feed = f[1]
+      else if (after && feed && / [XYE]/.test(line)) line += ' F' + feed
+      after = false
+      return line
+    })
+}
+
 export async function runSlice(
   points: Float32Array,
   settings: Settings,
@@ -326,9 +404,7 @@ export async function runSlice(
     chunks: string[] = []
   // Vase mode needs the toolpath text for its floor and estimates even when no file is written.
   const keepCode = exportCode || !!settings.spiral
-  // The kernel uses XY travel feed even for vertical moves. Set a
-  // separate ceiling on pure Z moves, 5 mm/s unless the printer sets its own limit.
-  const code = (text: string) => text.replace(/^(G1 Z[\d.]+) F[\d.]+$/gm, '$1 F' + zFeed)
+  const code = zMoves(zFeed)
   const params = parameters(settings, maxZ)
   // The kernel prints the lines of a fill in one direction with a travel back before each.
   // Reorder them, unless this is switched off or it is a vase, which has no fills.
@@ -341,6 +417,7 @@ export async function runSlice(
     accel: Math.min(params.machine_accel_travel, params.machine_max_accel_xy),
     jerk: params.machine_jerk_xy ?? 9,
     retract: (2 * params.retract_length) / params.retract_speed + (params.z_hop ? 0.2 : 0),
+    minLayerTime: params.slow_down_layer_time,
   }
   let lastProgress = 0,
     totalSegments = 0,
@@ -352,6 +429,9 @@ export async function runSlice(
   }
   const outside =
     'Toolpaths exceed the build volume. Move the part inward, reduce its size or disable the brim.'
+  // Timing needs the limits the kernel applied, which arrive with the stats. Keep each
+  // layer's G-code until then and time it afterwards.
+  let timing: { gcode: string; layer?: Layer }[] = []
   try {
     const result = slicer.slice(stl, params, {
       onProgress,
@@ -359,13 +439,14 @@ export async function runSlice(
         // The final callback contains the footer only.
         const moves = layer.idx >= 0 && layer.paths.length > 0
         // This also puts the layer's path records in the new order, for the preview.
-        const text = chain && moves ? chainFills(layer, chainOptions, chain) : layer.gcode
-        if (keepCode) chunks.push(code(text))
+        const text = code(chain && moves ? chainFills(layer, chainOptions, chain) : layer.gcode)
+        if (keepCode) chunks.push(text)
+        const timed = !estimatesOnly && timing[timing.push({ gcode: text }) - 1]
         if (!moves) return
         totalSegments += layer.paths.length / 8
         if (totalSegments > 5_000_000)
           throw new Error('Too many moves for this preview. Increase the layer height or reduce infill.')
-        if (!estimatesOnly) layers.push(preview(layer, settings.bed))
+        if (timed) layers.push((timed.layer = preview(layer, settings.bed)))
       },
     })
     if (result.error) throw new Error(result.error)
@@ -382,9 +463,9 @@ export async function runSlice(
       const floor: string[] = [],
         floorLayers: Layer[] = []
       const count = Math.min(params.bottom_shell_layers, stats.model_layers)
-      let floorTime = 0
       pass = 1
       if (count > 0) {
+        const baseCode = zMoves(zFeed)
         const base = slicer.slice(
           stl,
           {
@@ -399,15 +480,15 @@ export async function runSlice(
           {
             onProgress,
             onLayer(layer) {
+              const text = baseCode(layer.gcode)
               if (layer.idx < 0 || layer.idx >= count || !layer.paths.length) return
-              floor.push(code(layer.gcode))
+              floor.push(text)
               if (!estimatesOnly) floorLayers.push(preview(layer, settings.bed))
             },
           },
         )
         if (base.error) throw new Error(base.error)
         if (base.stats.over_bed || base.stats.over_bed_model) throw new Error(outside)
-        for (let i = 0; i < count; i++) floorTime += base.stats.layer_times[i] ?? 0
       }
       const vase = finishVase(chunks, floor, {
         height: settings.layerHeight,
@@ -419,14 +500,20 @@ export async function runSlice(
       })
       chunks.splice(0, chunks.length, ...vase.chunks)
       layers.splice(0, floorLayers.length, ...floorLayers)
+      // The floor replaces the first spiral layers one for one, as in the layer list.
+      timing = chunks.map((gcode, i) => ({ gcode, layer: layers[i] }))
       filament = vase.filament
-      time = floorTime + stats.time_estimate * vase.share
+      // The kernel's spiral estimate runs well short of the wall speed the file prints at, and
+      // its per-layer times do not line up with the floor's layers. Time the finished file
+      // with the same motion model the preview uses, which follows the kernel's planner.
+      time = chunkSeconds(chunks, stats.machine_limits).reduce((sum, t) => sum + t, 0)
     }
     const meters = filament / 1000
     const { diameter, density } = filamentOf(settings)
     const grams = meters * Math.PI * (diameter / 2) ** 2 * density
     const seconds = Math.round(time)
     const gcode = exportCode ? preparePrint(chunks, settings, layers, seconds, meters) : ''
+    const motion = estimatesOnly ? undefined : attachMotion(timing, stats.machine_limits, time, diameter)
     report(1)
     return {
       gcode,
@@ -434,6 +521,7 @@ export async function runSlice(
       seconds,
       grams,
       meters,
+      ...(motion && { modelSeconds: motion.modeled }),
       warnings: (result.warnings ?? []).map((reason) =>
         reason === 'sparse_infill_pattern_unsupported'
           ? 'This infill pattern was unavailable. Rectilinear infill was used.'
