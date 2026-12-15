@@ -55,8 +55,9 @@ import {
   ScanLine,
   Triangle,
   LayoutGrid,
+  ArrowRightLeft, 
+  CopyPlus
 } from 'lucide-react'
-import { ArrowRightLeft, CopyPlus } from 'lucide-react'
 import { zip } from 'fflate'
 import {
   duration as durationText,
