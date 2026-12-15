@@ -218,7 +218,7 @@ The list on the left shows each printer's state. The selected printer shows the 
 
 - **Pause**, **Resume** and **Cancel Print** act on the current job. **Print** next to a stored file starts it.
 - **Send Current Plate** uploads the active plate's G-code, the same file **Export G-Code** downloads. **Upload and Print** also starts it when the printer is idle. **Export G-Code** has the same buttons under **Send to Printer**.
-- Each printer has a Zplane printer profile. A plate sliced for a different profile gets a warning before you send it.
+- Each printer has a Zplane printer profile. A plate sliced for a different profile gets a warning before you send it, and so does a plate sliced for a larger bed than the K1 model reports, such as a K1 Max plate on a K1C.
 - A K1 starts the file as Creality Print does with its pre-print calibration switched off. The `START_PRINT` macro in the file runs as usual. Spaces in file names become underscores, as in OrcaSlicer.
 - The stock K1 sends no CORS headers, so a browser can't read the reply to an upload or follow its progress. Zplane confirms each upload from the printer's file list instead.
 
