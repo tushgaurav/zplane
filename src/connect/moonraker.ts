@@ -1,33 +1,226 @@
 import { BaseClient } from './base'
-import { ConnectError, type Device } from './types'
+import { baseUrl, requestJson, uploadForm } from './net'
+import {
+  ConnectError,
+  type Device,
+  type DeviceState,
+  type DeviceStatus,
+  type RemoteFile,
+  type UploadOptions,
+} from './types'
 
-// Placeholder until the driver lands. Reports the printer as unreachable.
+// Moonraker's HTTP API: https://moonraker.readthedocs.io/en/latest/web_api/
+// Status is polled, which needs nothing beyond the CORS setting that uploads need anyway.
+
+export const moonrakerPort = 7125
+const pollMs = 2000,
+  idleMs = 5000
+
+type Query = {
+  result: {
+    status: {
+      print_stats?: {
+        state?: string
+        filename?: string
+        print_duration?: number
+        total_duration?: number
+        message?: string
+        info?: { current_layer?: number | null; total_layer?: number | null }
+      }
+      virtual_sdcard?: { progress?: number; is_active?: boolean }
+      display_status?: { progress?: number; message?: string | null }
+      extruder?: { temperature?: number; target?: number }
+      heater_bed?: { temperature?: number; target?: number }
+      [chamber: string]: { temperature?: number; target?: number } | undefined | object
+    }
+  }
+}
+type PrinterInfo = {
+  result: {
+    state: string
+    state_message?: string
+    hostname?: string
+    software_version?: string
+    app?: string
+  }
+}
+
+const states: Record<string, DeviceState> = {
+  standby: 'idle',
+  printing: 'printing',
+  paused: 'paused',
+  complete: 'finished',
+  cancelled: 'cancelled',
+  error: 'error',
+}
+
+const round = (n: number | undefined) =>
+  typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 10) / 10 : 0
+const heat = (h?: { temperature?: number; target?: number }) =>
+  h && typeof h.temperature === 'number'
+    ? { actual: round(h.temperature), target: round(h.target) }
+    : undefined
+
+/** Chamber sensors as Klipper names them on a K1 and common Voron configs. */
+export function chamberObject(objects: string[]) {
+  return (
+    objects.find((o) => /^heater_generic\s+chamber/i.test(o)) ??
+    objects.find((o) => /^temperature_sensor\s+chamber/i.test(o)) ??
+    objects.find((o) => /^temperature_sensor\s+.*chamber/i.test(o))
+  )
+}
+
+/** Turns Klipper's printer objects into a device status. */
+export function moonrakerStatus(
+  info: PrinterInfo['result'],
+  status: Query['result']['status'],
+  chamber?: string,
+) {
+  const stats = status.print_stats ?? {}
+  const next: Omit<DeviceStatus, 'updated'> = {
+    state: 'idle',
+    hostname: info.hostname,
+    firmware: info.software_version
+      ? 'Klipper ' + info.software_version.replace(/-g?[0-9a-f]{7,}.*$/, '')
+      : undefined,
+    nozzle: heat(status.extruder),
+    bed: heat(status.heater_bed),
+    chamber: chamber ? heat(status[chamber] as { temperature?: number; target?: number }) : undefined,
+  }
+  if (info.state !== 'ready') {
+    // startup, shutdown or error: Klipper itself isn't running prints.
+    next.state = info.state === 'startup' ? 'busy' : 'error'
+    next.message = info.state_message?.trim() || 'Klipper is not ready.'
+    return next
+  }
+  next.state = states[stats.state ?? 'standby'] ?? 'idle'
+  if (stats.filename) next.file = stats.filename
+  if (stats.message) next.message = stats.message
+  if (next.state === 'printing' || next.state === 'paused' || next.state === 'finished') {
+    const progress = status.virtual_sdcard?.progress ?? status.display_status?.progress ?? 0
+    const elapsed = stats.print_duration ?? 0
+    next.progress = next.state === 'finished' ? 1 : Math.min(1, Math.max(0, progress))
+    next.elapsed = Math.round(stats.total_duration ?? elapsed)
+    // The same file-progress estimate Fluidd and Mainsail show when metadata is missing.
+    if (next.state !== 'finished' && progress > 0.01 && elapsed > 0)
+      next.remaining = Math.max(0, Math.round(elapsed / progress - elapsed))
+    if (stats.info?.current_layer != null) next.layer = stats.info.current_layer
+    if (stats.info?.total_layer != null) next.layers = stats.info.total_layer
+  }
+  return next
+}
+
+/** Moonraker keeps files in folders. The display name is the path inside the gcodes root. */
+export function moonrakerFiles(list: { path: string; modified?: number; size?: number }[]): RemoteFile[] {
+  return list
+    .filter((f) => /\.(gcode|gco|g)$/i.test(f.path))
+    .map((f) => ({
+      name: f.path,
+      size: f.size,
+      modified: typeof f.modified === 'number' ? Math.round(f.modified * 1000) : undefined,
+    }))
+    .sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+}
+
 export class MoonrakerClient extends BaseClient {
+  private timer?: ReturnType<typeof setTimeout>
+  private chamber?: string
+  private objectsKnown = false
+  private failures = 0
+
   constructor(device: Device) {
     super(device)
-    queueMicrotask(() =>
-      this.emit({ state: 'offline', reason: 'protocol', message: 'Driver not ready yet.' }),
-    )
+    void this.poll()
   }
-  private fail(): Promise<never> {
-    return Promise.reject(new ConnectError('protocol', 'Driver not ready yet.'))
+
+  private url(path: string) {
+    return baseUrl(this.device, moonrakerPort) + path
   }
-  upload() {
-    return this.fail()
+  private get headers(): Record<string, string> {
+    return this.device.apiKey ? { 'X-Api-Key': this.device.apiKey } : {}
   }
-  print() {
-    return this.fail()
+  private get<T>(path: string, timeout = 6000) {
+    return requestJson<T>(this.url(path), { headers: this.headers, timeout })
+  }
+  private async post(path: string) {
+    await requestJson(this.url(path), { method: 'POST', headers: this.headers, timeout: 10000 })
+    void this.poll()
+  }
+
+  private async poll() {
+    clearTimeout(this.timer)
+    if (this.closed) return
+    try {
+      const info = (await this.get<PrinterInfo>('/printer/info')).result
+      if (info.state === 'ready' && !this.objectsKnown) {
+        const list = await this.get<{ result: { objects: string[] } }>('/printer/objects/list')
+        this.chamber = chamberObject(list.result.objects)
+        this.objectsKnown = true
+      }
+      let status: Query['result']['status'] = {}
+      if (info.state === 'ready') {
+        const objects = ['print_stats', 'virtual_sdcard', 'display_status', 'extruder', 'heater_bed']
+        if (this.chamber) objects.push(this.chamber)
+        const query = objects.map(encodeURIComponent).join('&')
+        status = (await this.get<Query>('/printer/objects/query?' + query)).result.status
+      } else this.objectsKnown = false
+      this.failures = 0
+      this.emit({ ...clear, ...moonrakerStatus(info, status, this.chamber), updated: Date.now() })
+    } catch (error) {
+      if (this.closed) return
+      // One dropped poll on Wi-Fi isn't worth flashing the printer offline.
+      if (++this.failures > 1 || this.status.state === 'connecting') {
+        const e = error instanceof ConnectError ? error : new ConnectError('unreachable', String(error))
+        this.emit({ ...clear, state: 'offline', reason: e.reason, message: e.message })
+      }
+    }
+    if (this.closed) return
+    const busy = this.status.state === 'printing' || this.status.state === 'paused'
+    // A command can start a poll while another is waiting. Keep only one timer.
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => void this.poll(), busy || this.status.state === 'offline' ? pollMs : idleMs)
+  }
+
+  async upload(file: Blob, name: string, options: UploadOptions = {}) {
+    const form = new FormData()
+    form.append('root', 'gcodes')
+    form.append('file', file, name)
+    await uploadForm(this.url('/server/files/upload'), form, { ...options, headers: this.headers })
+    void this.poll()
+  }
+  print(name: string) {
+    return this.post('/printer/print/start?filename=' + encodeURIComponent(name))
   }
   pause() {
-    return this.fail()
+    return this.post('/printer/print/pause')
   }
   resume() {
-    return this.fail()
+    return this.post('/printer/print/resume')
   }
   cancel() {
-    return this.fail()
+    return this.post('/printer/print/cancel')
   }
-  files() {
-    return this.fail()
+  async files() {
+    const list = await this.get<{ result: { path: string; modified?: number; size?: number }[] }>(
+      '/server/files/list?root=gcodes',
+      10000,
+    )
+    return moonrakerFiles(list.result)
   }
+  close() {
+    clearTimeout(this.timer)
+    super.close()
+  }
+}
+
+// Fields that belong to one snapshot only, cleared before each new one is merged in.
+const clear: Partial<DeviceStatus> = {
+  message: undefined,
+  reason: undefined,
+  file: undefined,
+  progress: undefined,
+  elapsed: undefined,
+  remaining: undefined,
+  layer: undefined,
+  layers: undefined,
 }
