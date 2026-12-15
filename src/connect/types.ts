@@ -33,6 +33,8 @@ export type DeviceStatus = {
   state: DeviceState
   /** Firmware message or error text worth showing as is. */
   message?: string
+  /** Why the printer is `offline`, when the driver could tell. */
+  reason?: ConnectReason
   nozzle?: Temperature
   bed?: Temperature
   chamber?: Temperature
