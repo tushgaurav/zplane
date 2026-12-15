@@ -405,6 +405,7 @@ function App() {
           name: (fileName + '.gcode').replace(/[/\\:*?"<>|]/g, '-'),
           size: result.gcode.length,
           profile: s.printer,
+          bed: s.bed,
           file: async () => new Blob([await plateGcode(plate)], { type: 'text/plain' }),
         }
       : undefined

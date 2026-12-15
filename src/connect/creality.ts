@@ -35,6 +35,13 @@ export const remoteName = (name: string) =>
     .replace(/\s+/g, '_')
     .replace(/^\.+/, '') || 'plate.gcode'
 
+/** Build volume in mm for the K1 models, from the model name the printer reports. */
+export function crealityBed(model?: string): [number, number, number] | undefined {
+  const m = model?.toLowerCase() ?? ''
+  if (!m.includes('k1')) return undefined
+  return m.includes('max') ? [300, 300, 300] : [220, 220, 250]
+}
+
 /** The firmware version inside modelVersion, such as "1.3.3.46". */
 const firmwareOf = (modelVersion: unknown) =>
   typeof modelVersion === 'string' ? modelVersion.match(/DWIN sw ver:\s*([^;]+);/)?.[1]?.trim() : undefined

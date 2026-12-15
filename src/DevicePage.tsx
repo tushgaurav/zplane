@@ -37,6 +37,7 @@ import {
   type DeviceStatus,
   type RemoteFile,
 } from './connect'
+import { crealityBed } from './connect/creality'
 import { helpFor } from './connect/help'
 import { maxDevices, parseAddress, urlHost } from './connect/store'
 import { testConnection, useDeviceClients, useSavedDevices, type Link } from './connect/useDevices'
@@ -53,9 +54,26 @@ export type PlateJob = {
   size: number
   /** Zplane printer profile the plate was sliced with. */
   profile?: string
+  /** Build volume the plate was sliced for, in mm. */
+  bed?: readonly number[]
   /** Builds the final file with layer actions and thumbnails. */
   file: () => Promise<Blob>
 }
+/** Reasons to look twice before sending a plate to this printer. */
+export function sendWarnings(device: Device, status: DeviceStatus | undefined, job: PlateJob) {
+  const warnings: string[] = []
+  if (device.profile && job.profile && device.profile !== job.profile)
+    warnings.push(`This plate was sliced for ${job.profile}, not ${device.profile}.`)
+  // A K1 says which model it is, so a plate sliced for a bigger machine can be caught.
+  const model = status?.model ?? device.model
+  const bed = device.kind === 'creality' ? crealityBed(model) : undefined
+  if (bed && job.bed && job.bed.some((n, i) => n > bed[i] + 0.5))
+    warnings.push(
+      `This plate was sliced for a ${job.bed.slice(0, 2).join(' × ')} mm bed, larger than the ${model}’s ${bed[0]} × ${bed[1]} mm.`,
+    )
+  return warnings
+}
+
 /** What the Device page shows when it opens. */
 export type DeviceFocus = { id?: string; add?: boolean }
 
@@ -816,11 +834,11 @@ function SendCard({
               <small>{bytes(job.size)}</small>
             </span>
           </div>
-          {device.profile && job.profile && device.profile !== job.profile && (
-            <p className="caution">
-              This plate was sliced for {job.profile}, not {device.profile}.
+          {sendWarnings(device, status, job).map((w) => (
+            <p key={w} className="caution">
+              {w}
             </p>
-          )}
+          ))}
           {mine ? (
             <TransferStatus transfer={transfer} name={device.name} cancel={cancel} />
           ) : (

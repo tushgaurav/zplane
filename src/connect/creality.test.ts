@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crealityFiles, crealityStatus, remoteName } from './creality'
+import { crealityBed, crealityFiles, crealityStatus, remoteName } from './creality'
 
 // The full status a K1 Max sends on connect, trimmed to the keys the driver reads.
 const idle = {
@@ -114,4 +114,13 @@ test('file names are made safe for the upload URL and the print command', () => 
   assert.equal(remoteName('a/b:c*?"<>|\'.gcode'), 'abc.gcode')
   assert.equal(remoteName(remoteName('x y.gcode')), 'x_y.gcode')
   assert.equal(remoteName('...'), 'plate.gcode')
+})
+
+test('K1 build volumes follow the model the printer reports', () => {
+  assert.deepEqual(crealityBed('K1 Max'), [300, 300, 300])
+  assert.deepEqual(crealityBed('CR-K1 Max'), [300, 300, 300])
+  assert.deepEqual(crealityBed('K1C'), [220, 220, 250])
+  assert.deepEqual(crealityBed('K1 SE'), [220, 220, 250])
+  assert.equal(crealityBed('F008'), undefined)
+  assert.equal(crealityBed(undefined), undefined)
 })
