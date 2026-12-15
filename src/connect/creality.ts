@@ -311,6 +311,10 @@ export class CrealityClient extends BaseClient {
   private async ready(ms = 8000) {
     const end = Date.now() + ms
     while (this.socket?.readyState !== WebSocket.OPEN) {
+      // An offline printer fails at once. A socket the K1 just closed after a start is
+      // reconnecting without going offline, and that is worth the wait.
+      const { state, reason, message } = this.status
+      if (state === 'offline') throw new ConnectError(reason ?? 'unreachable', message ?? 'Not connected.')
       if (this.closed || Date.now() > end)
         throw new ConnectError('unreachable', 'Not connected to the printer.')
       await new Promise((r) => setTimeout(r, 100))
