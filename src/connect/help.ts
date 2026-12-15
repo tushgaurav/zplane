@@ -21,6 +21,7 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
   const address = `${urlHost(device.host)}:${port}`
   const origin = globalThis.location?.origin ?? 'https://zplane.nodebench.com'
   const klipper = device.kind === 'moonraker'
+  const octoprint = device.kind === 'octoprint'
   const chrome = chromium()
   const secure = securePage()
   switch (reason) {
@@ -52,6 +53,14 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
         ],
       }
     case 'cors':
+      if (octoprint)
+        return {
+          title: 'OctoPrint doesn’t allow this site yet',
+          steps: [
+            'In OctoPrint, open Settings → API and turn on Allow Cross Origin Resource Sharing (CORS).',
+            'Select Save, restart OctoPrint from its System menu, then select Try Again.',
+          ],
+        }
       return klipper
         ? {
             title: 'Moonraker doesn’t allow this site yet',
@@ -75,7 +84,9 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
           'Check that the printer is on and connected to the same network as this computer.',
           klipper
             ? 'Moonraker listens on port 7125. On a rooted K1, Fluidd and Mainsail on ports 4408 and 4409 forward to it too.'
-            : 'The K1 shows its IP address on the touchscreen in its network settings.',
+            : octoprint
+              ? 'OctoPi answers on port 80. OctoPrint installed by hand listens on port 5000, so add :5000 to the address.'
+              : 'The K1 shows its IP address on the touchscreen in its network settings.',
           ...(secure && chrome
             ? ['If the browser asked to access devices on your local network, choose Allow.']
             : []),
@@ -98,11 +109,21 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
       return {
         title: 'The printer answered in an unexpected way',
         steps: [
-          'Check the printer type. Creality K1 Series is for stock firmware, Klipper (Moonraker) for a rooted K1 or another Klipper printer.',
-          'Leave the port out of the address unless you changed it on the printer.',
+          'Check the printer type. Creality K1 Series is for stock firmware, Klipper (Moonraker) for a rooted K1 or another Klipper printer, OctoPrint for a printer run by OctoPrint or OctoPi.',
+          octoprint
+            ? 'Leave the port out for OctoPi. OctoPrint installed by hand usually needs :5000.'
+            : 'Leave the port out of the address unless you changed it on the printer.',
         ],
       }
     case 'refused':
+      if (octoprint)
+        return {
+          title: 'OctoPrint refused the API key',
+          steps: [
+            'Open Edit Printer, select Request Key and approve Zplane in OctoPrint.',
+            'Or generate a key in OctoPrint under Settings → Application Keys and paste it under Edit Printer.',
+          ],
+        }
       return {
         title: 'The printer refused the request',
         steps: klipper

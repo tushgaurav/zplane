@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileCode2,
   Heater,
+  KeyRound,
   Layers,
   LoaderCircle,
   Pause,
@@ -38,6 +39,7 @@ import {
   type RemoteFile,
 } from './connect'
 import { helpFor } from './connect/help'
+import { requestOctoPrintKey } from './connect/octoprint'
 import { maxDevices, parseAddress, urlHost } from './connect/store'
 import { testConnection, useDeviceClients, useSavedDevices, type Link } from './connect/useDevices'
 import { printerFor, printers } from './printers'
@@ -368,7 +370,7 @@ export function DevicePage({
               <Plus />
               Add Printer
             </button>
-            <small>Works with Creality K1 printers and Klipper printers running Moonraker.</small>
+            <small>Works with Creality K1 printers, Klipper printers running Moonraker and OctoPrint.</small>
             {storeError && (
               <p className="device-error" role="alert">
                 {storeError}
@@ -1007,9 +1009,22 @@ export function DeviceDialog({
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<DeviceStatus>()
   const [error, setError] = useState('')
+  // OctoPrint's Application Keys flow behind Request Key. `approval` is OctoPrint's approval page.
+  const [keyRequest, setKeyRequest] = useState<{ waiting: boolean; approval?: string }>()
+  const [keyError, setKeyError] = useState<unknown>()
+  const [keyReceived, setKeyReceived] = useState(false)
   const test = useRef<AbortController>(undefined)
-  useEffect(() => () => test.current?.abort(), [])
+  const keyAbort = useRef<AbortController>(undefined)
+  useEffect(
+    () => () => {
+      test.current?.abort()
+      // Closing the dialog stops asking OctoPrint for a decision.
+      keyAbort.current?.abort()
+    },
+    [],
+  )
   const parsed = parseAddress(text)
+  const missingKey = kind === 'octoprint' && !apiKey.trim()
   const autoName = reported ?? model ?? deviceKinds[kind].label
   const shownName = named ? name : autoName
   const port = (d: Pick<Device, 'kind' | 'port'>) => d.port ?? deviceKinds[d.kind].port
@@ -1023,14 +1038,22 @@ export function DeviceDialog({
         port(d) === port({ kind, port: parsed.port }),
     )
   const full = !device && devices.length >= maxDevices
+  const stopKeyRequest = () => {
+    keyAbort.current?.abort()
+    keyAbort.current = undefined
+    setKeyRequest(undefined)
+  }
   // Any change to how the printer is reached makes the last test meaningless.
   const reset = () => {
     test.current?.abort()
     setTesting(false)
     setResult(undefined)
     setError('')
+    stopKeyRequest()
+    setKeyError(undefined)
+    setKeyReceived(false)
   }
-  const draft = (): Device | undefined => {
+  const draft = (key = apiKey): Device | undefined => {
     if (!parsed) return undefined
     const next: Device = {
       id: device?.id ?? partId(),
@@ -1040,15 +1063,15 @@ export function DeviceDialog({
       added: device?.added ?? Date.now(),
     }
     if (parsed.port) next.port = parsed.port
-    if (kind === 'moonraker' && apiKey.trim()) next.apiKey = apiKey.trim()
+    if (kind !== 'creality' && key.trim()) next.apiKey = key.trim()
     if (model) next.model = model
     if (profile !== 'None') next.profile = profile
     return next
   }
-  const runTest = async () => {
+  const runTest = async (key?: string) => {
     setChecked(true)
-    const target = draft()
-    if (!target) return
+    const target = draft(key)
+    if (!target || (kind === 'octoprint' && !target.apiKey)) return
     test.current?.abort()
     const abort = new AbortController()
     test.current = abort
@@ -1062,6 +1085,30 @@ export function DeviceDialog({
     if (status.model) setModel(status.model)
     setReported(status.model ?? status.hostname)
   }
+  const requestKey = async () => {
+    if (!parsed) return setChecked(true)
+    reset()
+    const abort = new AbortController()
+    keyAbort.current = abort
+    setKeyRequest({ waiting: false })
+    try {
+      const key = await requestOctoPrintKey(parsed, {
+        signal: abort.signal,
+        waiting: (approval) => keyAbort.current === abort && setKeyRequest({ waiting: true, approval }),
+      })
+      if (keyAbort.current !== abort) return
+      setApiKey(key)
+      setKeyReceived(true)
+      void runTest(key)
+    } catch (e) {
+      if (keyAbort.current === abort && !abort.signal.aborted) setKeyError(e)
+    } finally {
+      if (keyAbort.current === abort) {
+        keyAbort.current = undefined
+        setKeyRequest(undefined)
+      }
+    }
+  }
   const options = profileOptions(projectProfile)
   if (!options.includes(profile)) options.unshift(profile)
   return (
@@ -1073,7 +1120,7 @@ export function DeviceDialog({
           e.preventDefault()
           setChecked(true)
           const next = draft()
-          if (!next || duplicate || full) return
+          if (!next || duplicate || full || missingKey) return
           try {
             save(next)
           } catch (err) {
@@ -1132,7 +1179,9 @@ export function DeviceDialog({
           <small>
             {kind === 'creality'
               ? 'The IP address shown on the printer’s touchscreen in its network settings.'
-              : `The IP address of the printer. Port ${deviceKinds[kind].port} is used unless you add another.`}
+              : kind === 'octoprint'
+                ? 'OctoPrint’s address, such as octopi.local or 192.168.1.40. Add :5000 if OctoPrint was installed by hand.'
+                : `The IP address of the printer. Port ${deviceKinds[kind].port} is used unless you add another.`}
           </small>
         )}
         <label>
@@ -1146,23 +1195,68 @@ export function DeviceDialog({
             }}
           />
         </label>
-        {kind === 'moonraker' && (
-          <label>
-            <span>
-              API key <small>Optional</small>
-            </span>
-            <input
-              value={apiKey}
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={128}
-              onChange={(e) => {
-                setApiKey(e.target.value)
-                reset()
-              }}
-            />
-          </label>
+        {kind !== 'creality' && (
+          <div className="device-key">
+            <label>
+              <span>API key {kind === 'moonraker' && <small>Optional</small>}</span>
+              <input
+                value={apiKey}
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={128}
+                aria-invalid={checked && missingKey && !keyRequest}
+                onChange={(e) => {
+                  setApiKey(e.target.value)
+                  reset()
+                }}
+              />
+            </label>
+            {kind === 'octoprint' &&
+              (keyRequest ? (
+                <button type="button" className="secondary" onClick={stopKeyRequest}>
+                  Cancel Request
+                </button>
+              ) : (
+                <button type="button" className="secondary" disabled={testing} onClick={requestKey}>
+                  <KeyRound />
+                  Request Key
+                </button>
+              ))}
+          </div>
         )}
+        {kind === 'octoprint' &&
+          (keyRequest ? (
+            <small className="device-key-status working" role="status">
+              <LoaderCircle />
+              {keyRequest.waiting ? 'Approve Zplane in OctoPrint…' : 'Asking OctoPrint for a key…'}
+              {keyRequest.approval && (
+                <a href={keyRequest.approval} target="_blank" rel="noreferrer">
+                  Open OctoPrint
+                  <ExternalLink />
+                </a>
+              )}
+            </small>
+          ) : keyError instanceof ConnectError && parsed ? (
+            <ConnectionHelp
+              compact
+              device={{ id: '', name: shownName, kind, host: parsed.host, port: parsed.port, added: 0 }}
+              reason={keyError.reason}
+              message={keyError.message}
+            />
+          ) : keyError ? (
+            <small className="device-error" role="alert">
+              {errorText(keyError)}
+            </small>
+          ) : checked && missingKey ? (
+            <small className="device-error">Enter an API key or select Request Key.</small>
+          ) : keyReceived ? (
+            <small>OctoPrint approved Zplane and sent this key.</small>
+          ) : (
+            <small>
+              Select Request Key and approve Zplane in OctoPrint, or generate a key in OctoPrint under
+              Settings → Application Keys.
+            </small>
+          ))}
         <span className="device-label">Printer profile</span>
         <Select
           label="Printer profile"
@@ -1180,10 +1274,13 @@ export function DeviceDialog({
             Connecting to {parsed ? address(parsed) : text}…
           </p>
         ) : result && result.state !== 'offline' ? (
-          <p className="device-ok" role="status">
-            <Check />
-            {['Connected', result.model ?? result.hostname, stateText(result)].filter(Boolean).join(' · ')}
-          </p>
+          <>
+            <p className="device-ok" role="status">
+              <Check />
+              {['Connected', result.model ?? result.hostname, stateText(result)].filter(Boolean).join(' · ')}
+            </p>
+            {result.state === 'error' && result.message && <small>{result.message}</small>}
+          </>
         ) : result && parsed ? (
           <ConnectionHelp
             compact
@@ -1201,7 +1298,7 @@ export function DeviceDialog({
           </p>
         )}
         <div className="device-dialog-actions">
-          <button type="button" className="secondary" disabled={testing} onClick={runTest}>
+          <button type="button" className="secondary" disabled={testing} onClick={() => runTest()}>
             {testing ? <LoaderCircle className="spin" /> : <RefreshCw />}
             Test Connection
           </button>

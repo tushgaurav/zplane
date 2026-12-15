@@ -566,6 +566,41 @@ p.device-error {
 .device-form input[aria-invalid='true'] {
   border-color: var(--error);
 }
+.device-key {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.device-key label {
+  flex: 1;
+  min-width: 0;
+}
+.device-key .secondary {
+  flex: none;
+  height: 40px;
+}
+.device-form .device-key-status {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.device-key-status svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.device-key-status a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+  color: var(--accent);
+  font-weight: 550;
+}
+.device-key-status a svg {
+  width: 12px;
+  height: 12px;
+  animation: none;
+}
 .device-kinds {
   display: grid;
   gap: 8px;
