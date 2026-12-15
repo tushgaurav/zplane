@@ -1,5 +1,6 @@
 import { CrealityClient } from './creality'
 import { MoonrakerClient } from './moonraker'
+import { OctoPrintClient } from './octoprint'
 import type { Device, DeviceClient, DeviceKind } from './types'
 
 export * from './types'
@@ -20,9 +21,16 @@ export const deviceKinds: Record<
     description: 'A rooted K1 or any Klipper printer with Moonraker, Fluidd or Mainsail.',
     port: 7125,
   },
+  octoprint: {
+    label: 'OctoPrint',
+    description: 'Any printer connected to OctoPrint or OctoPi.',
+    port: 80,
+  },
 }
 
 /** Opens a live link to a printer. Close it when it is no longer shown. */
 export function connect(device: Device): DeviceClient {
-  return device.kind === 'creality' ? new CrealityClient(device) : new MoonrakerClient(device)
+  if (device.kind === 'creality') return new CrealityClient(device)
+  if (device.kind === 'octoprint') return new OctoPrintClient(device)
+  return new MoonrakerClient(device)
 }

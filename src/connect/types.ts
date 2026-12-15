@@ -2,7 +2,7 @@
 // own driver that turns these calls into that firmware's protocol.
 
 /** The firmware protocol a network printer speaks. */
-export type DeviceKind = 'creality' | 'moonraker'
+export type DeviceKind = 'creality' | 'moonraker' | 'octoprint'
 
 /** A network printer saved in this browser. */
 export type Device = {

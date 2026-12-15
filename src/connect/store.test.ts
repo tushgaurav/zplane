@@ -29,11 +29,13 @@ test('saved network printers drop damaged entries and keep known fields', () => 
     { id: 'b', name: 'Voron', kind: 'moonraker', host: 'voron.local', apiKey: 'abc', port: 70000 },
     { id: 'c', name: 'Bad', kind: 'telnet', host: '192.168.1.42' },
     { id: 'd', name: 'Bad host', kind: 'moonraker', host: 'http://x' },
+    { id: 'e', name: 'OctoPi', kind: 'octoprint', host: 'octopi.local', port: 5000, apiKey: 'K3Y' },
     null,
   ])
   assert.deepEqual(devices, [
     { id: 'a', name: 'K1', kind: 'creality', host: '192.168.1.40', added: 5, port: 9999 },
     { id: 'b', name: 'Voron', kind: 'moonraker', host: 'voron.local', added: 0, apiKey: 'abc' },
+    { id: 'e', name: 'OctoPi', kind: 'octoprint', host: 'octopi.local', added: 0, port: 5000, apiKey: 'K3Y' },
   ])
   assert.deepEqual(parseDevices({}), [])
 })

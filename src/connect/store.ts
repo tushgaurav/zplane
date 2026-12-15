@@ -2,7 +2,7 @@ import type { Device, DeviceKind } from './types'
 
 export const deviceStorageKey = 'zplane.devices'
 export const maxDevices = 32
-const kinds: DeviceKind[] = ['creality', 'moonraker']
+const kinds: DeviceKind[] = ['creality', 'moonraker', 'octoprint']
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
