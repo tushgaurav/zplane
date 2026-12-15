@@ -240,3 +240,32 @@ export function footprints(parts: Part[], bed: XYZ) {
     return [q.x + bed[0] / 2 - w / 2, bed[1] / 2 - q.y - h / 2, w, h]
   })
 }
+
+/** Where plate `i` of `count` sits in the shared workspace, in mm from plate 1's centre.
+ * Plates fill rows left to right, then go back, like a grid of print beds on a table. */
+export function plateOffset(i: number, count: number, bed: XYZ): [number, number] {
+  const columns = Math.ceil(Math.sqrt(count)),
+    gap = plateGap(bed)
+  return [(i % columns) * (bed[0] + gap), Math.floor(i / columns) * (bed[1] + gap)]
+}
+export const plateGap = (bed: XYZ) => Math.max(20, 0.18 * Math.max(bed[0], bed[1]))
+
+/** The plate whose bed, gap included, holds this workspace point. */
+export function plateAt(x: number, y: number, count: number, bed: XYZ) {
+  const gap = plateGap(bed)
+  for (let i = 0; i < count; i++) {
+    const [ox, oy] = plateOffset(i, count, bed)
+    if (Math.abs(x - ox) <= (bed[0] + gap) / 2 && Math.abs(y - oy) <= (bed[1] + gap) / 2) return i
+  }
+  return -1
+}
+
+/** Move an object from the active plate onto plate `to` at `x`, `y` on that plate, and show that plate. */
+export function transferPart(p: Project, part: Part, to: number): Project {
+  const list = platesOf(p),
+    from = activeIndex(p)
+  if (to === from || !list[to] || !p.parts.some((q) => q.id === part.id)) return p
+  const next = list.map((q, i) => (i === from ? { ...q, parts: q.parts.filter((x) => x.id !== part.id) } : q))
+  next[to] = { ...next[to], parts: [...next[to].parts, part] }
+  return withPlates(p, next, to)
+}

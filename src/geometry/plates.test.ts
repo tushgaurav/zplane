@@ -10,6 +10,9 @@ import {
   footprints,
   maxPlates,
   movePart,
+  plateAt,
+  plateGap,
+  plateOffset,
   plateName,
   plateState,
   platesOf,
@@ -19,6 +22,7 @@ import {
   seat,
   spread,
   switchPlate,
+  transferPart,
   usableBed,
 } from '../plates'
 
@@ -251,4 +255,35 @@ test('plate state and footprints describe what the thumbnail shows', () => {
   assert.equal(plateState([{ ...a, x: 105 }], bed), 'outside')
   // Bed coordinates start front-left; the thumbnail draws the back of the bed at the top.
   assert.deepEqual(footprints([a], bed), [[150, 145, 20, 10]])
+})
+
+test('plates share one workspace in a grid with a gap, and every point finds its plate', () => {
+  const bed = initial().settings.bed
+  const gap = plateGap(bed)
+  assert.deepEqual(plateOffset(0, 1, bed), [0, 0])
+  // Two and three plates sit in a row of two, the third behind the first.
+  assert.deepEqual(plateOffset(1, 2, bed), [bed[0] + gap, 0])
+  assert.deepEqual(plateOffset(2, 3, bed), [0, bed[1] + gap])
+  // Nine plates make a square of three by three.
+  assert.deepEqual(plateOffset(8, 9, bed), [2 * (bed[0] + gap), 2 * (bed[1] + gap)])
+  for (let i = 0; i < 9; i++) {
+    const [x, y] = plateOffset(i, 9, bed)
+    assert.equal(plateAt(x, y, 9, bed), i)
+    // The near half of the gap belongs to the plate.
+    assert.equal(plateAt(x + bed[0] / 2 + gap / 2 - 0.1, y, 9, bed), i)
+  }
+  assert.equal(plateAt(-bed[0], 0, 9, bed), -1)
+})
+
+test('an object dropped on another plate moves there at that spot and the view follows it', () => {
+  const [a, b, c] = boxes(3)
+  const p = switchPlate(addPlate(project([a, b]), [c]), 0)
+  const moved = transferPart(p, { ...a, x: 30, y: -40 }, 1)
+  assert.equal(activeIndex(moved), 1)
+  assert.equal(names(moved).join('|'), 'Box 1|Box 2,Box 0')
+  const dropped = moved.parts.find((q) => q.id === a.id)!
+  assert.deepEqual([dropped.x, dropped.y], [30, -40])
+  // Unknown objects and the active plate itself change nothing.
+  assert.equal(transferPart(p, box('X'), 1), p)
+  assert.equal(transferPart(p, a, 0), p)
 })

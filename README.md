@@ -36,7 +36,7 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 
 ![Three build plates with the All Plates summary open](docs/plates.png)
 
-The plate strip on the right of the viewport holds up to 24 plates. Each has a thumbnail, a dot once it is sliced and a warning color when something is off the bed. Click one or press `[` and `]` to switch. **Add Plate** adds an empty one, and **Plate Options** renames, duplicates, reorders, deletes or clears a plate.
+The plate strip on the right of the viewport holds up to 24 plates. Each has a thumbnail, a dot once it is sliced and a warning color when something is off the bed. All plates sit side by side in one workspace, each with its name in front of it, and the active one is outlined. Zoom out to see them all. Click a plate or one of its objects in the view, click its thumbnail, or press `[` and `]` to switch. With Move selected, drag an object onto another plate to move it there. **Add Plate** adds an empty one, and **Plate Options** renames, duplicates, reorders, deletes or clears a plate.
 
 - **Make Copies** on an object adds any number of copies and arranges them. Copies that do not fit go to new plates, and **Fill This Plate** picks the largest count that fits on the current one.
 - **Move to Plate** sends an object to another plate or a new one with its rotation and scale.

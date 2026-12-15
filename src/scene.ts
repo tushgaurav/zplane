@@ -2,6 +2,7 @@ import { buildPaths } from './geometry/toolpaths'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { layOnFace, placement, outside, type XYZ, type Part, type Project } from './project'
+import { activeIndex, plateAt, plateName, plateOffset, platesOf } from './plates'
 import type { Theme } from './ThemePicker'
 import type { SliceResult } from './engine'
 import type { ColorMode } from './geometry/insights'
@@ -32,6 +33,10 @@ type Events = {
   moved: (p: Part) => void
   zoom: (zoom: number) => void
   inspect: (id: string, x: number, y: number) => void
+  /** Show another plate, and select one of its objects when one was clicked. */
+  plate: (index: number, id?: string) => void
+  /** An object dragged from the active plate onto another one, in that plate's coordinates. */
+  transfer: (p: Part, index: number) => void
 }
 
 function texture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) {
@@ -238,6 +243,49 @@ function shadow(w: number, h: number) {
   s.position.z = 0.012
   return s
 }
+// The plate's number and name, printed on the table in front of its bed.
+function plateLabel(text: string, width: number, color: string) {
+  const map = texture(1024, 96, (c) => {
+    c.fillStyle = color
+    c.font = '600 56px Arial'
+    c.textBaseline = 'middle'
+    c.fillText(text, 4, 50, 1016)
+  })
+  const w = Math.min(width, 120)
+  const label = new T.Mesh(
+    new T.PlaneGeometry(w, (w * 96) / 1024),
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+  )
+  label.userData.own = true
+  return label
+}
+function outline(w: number, d: number, color: string) {
+  const g = 4,
+    points = [
+      [-w / 2 - g, -d / 2 - g],
+      [w / 2 + g, -d / 2 - g],
+      [w / 2 + g, d / 2 + g],
+      [-w / 2 - g, d / 2 + g],
+    ].map(([x, y]) => new T.Vector3(x, y, -3))
+  const line = new T.LineLoop(
+    new T.BufferGeometry().setFromPoints(points),
+    new T.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+  )
+  line.userData.own = true
+  return line
+}
+// Other plates share the bed model and the parts' meshes. Free only what was made for them.
+function release(root: T.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof T.Mesh || o instanceof T.Line) || o.userData.shared) return
+    if (o.userData.own) o.geometry.dispose()
+    for (const m of [o.material].flat()) {
+      if (o.userData.own) m.map?.dispose()
+      m.dispose()
+    }
+  })
+  root.clear()
+}
 function discard(root: T.Object3D) {
   root.traverse((o) => {
     if (o instanceof T.Mesh || o instanceof T.Line) {
@@ -258,6 +306,12 @@ export class Workspace {
   private plate = new T.Group()
   private objects = new T.Group()
   private paths = new T.Group()
+  // The active plate's bed, objects and toolpaths sit at its place in the workspace.
+  private current = new T.Group()
+  private others = new T.Group()
+  private beds: T.Object3D[] = []
+  private offset = new T.Vector3()
+  private layout?: string
   private previewPaths?: ReturnType<typeof buildPaths>
   private colors = readSceneColors()
   private state?: SceneState
@@ -308,7 +362,7 @@ export class Workspace {
       0,
       ...this.state.project.parts.filter((p) => !p.hidden).map((p) => placement(p).size[2]),
     )
-    const center = new T.Vector3(0, 0, z * 0.32)
+    const center = new T.Vector3(0, 0, z * 0.32).add(this.offset)
     camera.position.set(0.6, -1, 0.68).normalize().multiplyScalar(2500).add(center)
     camera.lookAt(center)
     const span = Math.max(w, d, z * 1.3) * 0.64
@@ -321,8 +375,10 @@ export class Workspace {
         hidden.push(o)
       }
     })
-    const { visible } = this.plate
+    const { visible } = this.plate,
+      others = this.others.visible
     try {
+      this.others.visible = false
       this.objects.visible = true
       this.plate.visible = true
       this.paths.visible = false
@@ -334,6 +390,7 @@ export class Workspace {
     } finally {
       this.objects.visible = !this.state.preview
       this.plate.visible = visible
+      this.others.visible = others
       this.paths.visible = true
       hidden.forEach((o) => (o.visible = true))
       this.draw()
@@ -379,7 +436,8 @@ export class Workspace {
     this.controls.mouseButtons.MIDDLE = T.MOUSE.PAN
     this.controls.zoomToCursor = true
     this.controls.addEventListener('change', this.draw)
-    this.scene.add(this.objects, this.plate, this.paths, new T.HemisphereLight(0xffffff, 0x8895b6, 1.6))
+    this.current.add(this.objects, this.plate, this.paths)
+    this.scene.add(this.current, this.others, new T.HemisphereLight(0xffffff, 0x8895b6, 1.6))
     this.observer = new ResizeObserver(() => this.resize())
     this.observer.observe(host)
     this.resize()
@@ -430,7 +488,7 @@ export class Workspace {
       bottom: [0, -0.0001, -1],
     }
     const height = this.state?.project.settings.bed[0] ?? 220
-    this.controls.target.set(0, 0, view === 'home' ? height * 0.19 : height * 0.28)
+    this.controls.target.set(0, 0, view === 'home' ? height * 0.19 : height * 0.28).add(this.offset)
     this.camera.zoom = 1
     this.camera.position
       .set(...dir[view])
@@ -446,12 +504,12 @@ export class Workspace {
       const [x, y, x2, y2] = this.state.importedBounds
       const [w, d] = this.state.project.settings.bed
       const top = this.state.preview.layers[this.state.layer - 1]?.z ?? 0
-      const center = new T.Vector3((x + x2 - w) / 2, (y + y2 - d) / 2, top / 2)
+      const center = new T.Vector3((x + x2 - w) / 2, (y + y2 - d) / 2, top / 2).add(this.offset)
       this.camera.position.sub(this.controls.target).add(center)
       this.controls.target.copy(center)
       this.camera.zoom = T.MathUtils.clamp(
         (1.6 * Math.min(this.camera.right, this.camera.top)) / Math.hypot(x2 - x, y2 - y, top),
-        0.18,
+        this.controls.minZoom,
         16,
       )
       this.camera.updateProjectionMatrix()
@@ -467,13 +525,13 @@ export class Workspace {
       p.x,
       p.y,
       this.state?.preview && this.state.solo ? this.state.preview.layers[this.state.layer - 1].z : z / 2,
-    )
+    ).add(this.offset)
     this.camera.position.sub(this.controls.target).add(center)
     this.controls.target.copy(center)
     const diameter = Math.hypot(x, y, this.state?.preview && this.state.solo ? 0 : z)
     this.camera.zoom = T.MathUtils.clamp(
       (1.55 * Math.min(this.camera.right, this.camera.top)) / diameter,
-      0.18,
+      this.controls.minZoom,
       16,
     )
     this.camera.updateProjectionMatrix()
@@ -481,7 +539,11 @@ export class Workspace {
     this.draw()
   }
   zoom(factor: number) {
-    this.camera.zoom = T.MathUtils.clamp(factor === 0 ? 1 : this.camera.zoom * factor, 0.18, 16)
+    this.camera.zoom = T.MathUtils.clamp(
+      factor === 0 ? 1 : this.camera.zoom * factor,
+      this.controls.minZoom,
+      16,
+    )
     this.camera.updateProjectionMatrix()
     this.controls.update()
     this.draw()
@@ -553,6 +615,8 @@ export class Workspace {
       }
     }
     this.objects.visible = !s.preview
+    this.others.visible = !s.preview && !s.importedBounds
+    this.layoutPlates(s, last)
     if (last?.preview !== s.preview || resized) {
       discard(this.paths)
       this.previewPaths = undefined
@@ -581,6 +645,92 @@ export class Workspace {
       this.previewPaths.colorize(s.color?.mode ?? 'feature', s.color?.low, s.color?.high)
     this.previewPaths?.update(s.layer, s.solo, s.paths, s.moves)
     this.draw()
+  }
+  // Every plate of the project laid out side by side. The active one is drawn by the
+  // rest of this class, moved to its place. The others are copies to look at and click.
+  private layoutPlates(s: SceneState, last?: SceneState) {
+    const p = s.project,
+      bed = p.settings.bed,
+      list = platesOf(p),
+      index = activeIndex(p)
+    const [ox, oy] = plateOffset(index, list.length, bed)
+    this.controls.minZoom = list.length > 1 ? 0.04 : 0.18
+    if (this.offset.x !== ox || this.offset.y !== oy) {
+      const shift = new T.Vector3(ox - this.offset.x, oy - this.offset.y, 0)
+      this.offset.set(ox, oy, 0)
+      this.current.position.copy(this.offset)
+      // Follow a plate chosen off screen. One clicked in view stays where it is.
+      const seen = this.offset.clone().project(this.camera)
+      if (!last) this.view('home')
+      else if (Math.abs(seen.x) > 0.8 || Math.abs(seen.y) > 0.8) {
+        this.camera.position.add(shift)
+        this.controls.target.add(shift)
+        this.controls.update()
+      }
+    }
+    const key = [list.length, index, s.grid, s.theme, p.color, s.overhangs, bed.join()].join()
+    if (key === this.layout && last?.project.plates === p.plates && last?.project.settings.bed === bed) return
+    this.layout = key
+    release(this.others)
+    this.beds = []
+    if (list.length < 2) return
+    const source = this.plate.children[0]
+    list.forEach((plate, i) => {
+      const group = new T.Group(),
+        active = i === index
+      const [x, y] = plateOffset(i, list.length, bed)
+      group.position.set(x, y, 0)
+      const label = plateLabel(
+        plate.name ? `${i + 1}   ${plate.name}` : plateName(plate, i),
+        bed[0],
+        active ? this.colors.accent : this.colors.label,
+      )
+      const width = (label.geometry as T.PlaneGeometry).parameters.width
+      label.position.set(-bed[0] / 2 + width / 2, -bed[1] / 2 - 9, -2)
+      group.add(label)
+      if (active) group.add(outline(bed[0], bed[1], this.colors.accent))
+      else {
+        const copy = source.clone()
+        copy.traverse((o) => (o.userData.shared = true))
+        this.beds.push(copy)
+        group.add(copy)
+        for (const part of plate.parts) {
+          if (part.hidden) continue
+          const {
+            matrix,
+            size: [w, h, z],
+          } = placement(part)
+          const mesh = new T.Mesh(
+            part.geometry,
+            studio(outside(part, bed) ? '#e44f47' : p.color, Math.max(z, 0.1), s.overhangs),
+          )
+          mesh.userData.part = part.id
+          mesh.matrixAutoUpdate = false
+          mesh.matrix.copy(matrix)
+          const sh = shadow(w, h)
+          sh.userData.own = true
+          sh.position.set(part.x, part.y, 0.01)
+          group.add(mesh, sh)
+        }
+      }
+      group.traverse((o) => (o.userData.plate = i))
+      this.others.add(group)
+    })
+  }
+  // The plate under the pointer, other than the active one, and the object clicked on it.
+  private pickPlate(e: MouseEvent) {
+    if (!this.state || this.state.preview || !this.others.visible || !this.others.children.length) return
+    this.pointRay(e)
+    const index = activeIndex(this.state.project)
+    const hit = this.ray
+      .intersectObject(this.others, true)
+      .find((i) => i.object.userData.plate !== undefined && i.object.userData.plate !== index)
+    return (
+      hit && {
+        index: hit.object.userData.plate as number,
+        id: hit.object.userData.part as string | undefined,
+      }
+    )
   }
   private pointRay(e: MouseEvent) {
     const r = this.host.getBoundingClientRect()
@@ -661,6 +811,26 @@ export class Workspace {
       return
     }
     const d = this.drag
+    if (d?.updated && d.tool === 'move' && this.state) {
+      // Dropped on another plate: it moves there, at the spot it was dropped.
+      const { project } = this.state,
+        list = platesOf(project),
+        bed = project.settings.bed
+      const x = this.offset.x + d.updated.x,
+        y = this.offset.y + d.updated.y
+      const to = plateAt(x, y, list.length, bed)
+      if (to >= 0 && to !== activeIndex(project)) {
+        const [tx, ty] = plateOffset(to, list.length, bed)
+        // Kept on the bed when it fits, so a drop near an edge needs no second move.
+        const [w, h] = placement(d.updated).size
+        const keep = (v: number, size: number, room: number) =>
+          Math.round((size < room ? T.MathUtils.clamp(v, (size - room) / 2, (room - size) / 2) : v) * 10) / 10
+        const part = { ...d.updated, x: keep(x - tx, w, bed[0]), y: keep(y - ty, h, bed[1]) }
+        this.resetDrag()
+        this.events.transfer(part, to)
+        return
+      }
+    }
     if (d?.updated) this.events.moved(d.updated)
     else if (d) this.events.select(d.p.id)
     if (
@@ -669,8 +839,11 @@ export class Workspace {
       this.down &&
       Math.hypot(this.down.x - e.clientX, this.down.y - e.clientY) < 3 &&
       !this.pick(e)
-    )
-      this.events.select()
+    ) {
+      const other = this.pickPlate(e)
+      if (other) this.events.plate(other.index, other.id)
+      else this.events.select()
+    }
     this.resetDrag()
   }
   private resetDrag() {
@@ -687,6 +860,7 @@ export class Workspace {
   private render = () => {
     this.frame = 0
     this.plate.visible = this.camera.position.z >= 0
+    for (const bed of this.beds) bed.visible = this.plate.visible
     this.renderer.render(this.scene, this.camera)
     this.events.zoom(Math.round(this.camera.zoom * 100))
     this.drawCompass()

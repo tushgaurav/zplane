@@ -89,6 +89,7 @@ import {
   renamePlate,
   reorderPlate,
   switchPlate,
+  transferPart,
 } from './plates'
 import { Copies, MoveToPlate, PlateBar, PlateList } from './PlateTools'
 import { GcodePanel } from './GcodePanel'
@@ -646,6 +647,18 @@ function App() {
     modal('Compare Presets')
   }
   const primary = () => (external ? prepare() : show ? modal(exportAction) : run())
+  // The workspace is made once, so it reaches the current plate handlers through this.
+  const plateEvents = useRef({ go, transfer: (_q: Part, _to: number) => {} })
+  plateEvents.current = {
+    go,
+    transfer: (q, to) => {
+      if (working) return
+      const next = transferPart(lastProject.current, q, to)
+      change(layout(next), q.id)
+      setTool('select')
+      setToast(`Moved to ${plateName(platesOf(next)[to], to)}.`)
+    },
+  }
   useEffect(() => {
     if (!host.current || !cube.current || !axes.current) return
     let workspace: Workspace
@@ -661,6 +674,11 @@ function App() {
         },
         zoom: setZoom,
         measured: setPoints,
+        plate: (i, id) => {
+          plateEvents.current.go(i)
+          if (id) setSelected(id)
+        },
+        transfer: (q, to) => plateEvents.current.transfer(q, to),
         inspect: (id, x, y) => {
           setSelected(id)
           setCoords([Math.min(x, innerWidth - 210), Math.max(4, Math.min(y, innerHeight - 423))])
