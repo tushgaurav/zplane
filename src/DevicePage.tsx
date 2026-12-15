@@ -5,6 +5,7 @@ import {
   CircleStop,
   Clock3,
   Ellipsis,
+  Eraser,
   ExternalLink,
   FileCode2,
   Heater,
@@ -91,14 +92,20 @@ const labels: Record<DeviceState, string> = {
 const kinds = Object.keys(deviceKinds) as DeviceKind[]
 /** States in which a printer accepts a new print. */
 export const ready = (s?: DeviceStatus) =>
-  s?.state === 'idle' || s?.state === 'finished' || s?.state === 'cancelled'
+  s?.state === 'idle' ||
+  s?.state === 'finished' ||
+  s?.state === 'cancelled' ||
+  (s?.state === 'error' && !!s.failed)
 /** The printer answered and can take an upload. */
 export const online = (s?: DeviceStatus) => !!s && s.state !== 'connecting' && s.state !== 'offline'
 const active = (s?: DeviceStatus) => s?.state === 'printing' || s?.state === 'paused'
 const percent = (n = 0) => Math.round(Math.min(1, Math.max(0, n)) * 100)
 export function stateText(s?: DeviceStatus) {
   const state = s?.state ?? 'connecting'
-  return labels[state] + (active(s) && s?.progress !== undefined ? ' ' + percent(s.progress) + '%' : '')
+  return (
+    (s?.failed && state === 'error' ? 'Failed' : labels[state]) +
+    (active(s) && s?.progress !== undefined ? ' ' + percent(s.progress) + '%' : '')
+  )
 }
 export const address = (d: Pick<Device, 'host' | 'port'>) => urlHost(d.host) + (d.port ? ':' + d.port : '')
 export const bytes = (n: number) =>
@@ -654,6 +661,13 @@ function JobCard({
     }
   }
   const progress = state === 'finished' ? 1 : status.progress
+  // A fault blocks the next print until the printer clears it.
+  const clear = state === 'error' && !status.failed && client?.clearError && (
+    <button className="secondary" disabled={busy} onClick={() => run(() => client.clearError!())}>
+      <Eraser />
+      Clear Error
+    </button>
+  )
   return (
     <section className="device-card device-job">
       <h3>Print Job</h3>
@@ -719,16 +733,20 @@ function JobCard({
               <CircleStop />
               Cancel Print
             </button>
+            {clear}
           </div>
         </>
       ) : (
-        <p className="device-quiet">
-          {state === 'busy'
-            ? 'The printer is busy.'
-            : state === 'error'
-              ? 'The printer reported an error.'
-              : 'No print running.'}
-        </p>
+        <>
+          <p className="device-quiet">
+            {state === 'busy'
+              ? 'The printer is busy.'
+              : state === 'error'
+                ? 'The printer reported an error.'
+                : 'No print running.'}
+          </p>
+          {clear && <div className="device-buttons">{clear}</div>}
+        </>
       )}
       {error && (
         <p className="device-error" role="alert">

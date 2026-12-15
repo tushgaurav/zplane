@@ -43,9 +43,13 @@ test('Klipper print stats become a device status', () => {
   assert.equal(done.state, 'finished')
   assert.equal(done.progress, 1)
   assert.equal(done.remaining, undefined)
+  const failed = moonrakerStatus(ready, { print_stats: { state: 'error', filename: 'a.gcode' } })
+  assert.equal(failed.state, 'error')
+  assert.equal(failed.failed, true, 'Klipper takes a new print after a failed one')
   const halted = moonrakerStatus({ state: 'shutdown', state_message: 'MCU shutdown\n' }, {})
   assert.equal(halted.state, 'error')
   assert.equal(halted.message, 'MCU shutdown')
+  assert.equal(halted.failed, undefined)
   assert.equal(moonrakerStatus({ state: 'startup' }, {}).state, 'busy')
 })
 

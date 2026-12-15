@@ -1141,6 +1141,14 @@ try {
         .click()
       await badge('cancelled')
       assert.equal(sim.state.printState, 'cancelled')
+      // A printer fault blocks the next print until it is cleared from here.
+      sim.setState({ error: { errcode: 2839, key: 12 } })
+      await badge('error')
+      const printButton = page.locator('.device-send').getByRole('button', { name: 'Upload and Print' })
+      assert.equal(await printButton.isDisabled(), true)
+      await btn('Clear Error').click()
+      await badge('cancelled')
+      assert.equal(await printButton.isDisabled(), false)
       // Moonraker on the same simulated machine, used from the Export G-Code dialog.
       ;({ add, result } = await addPrinter('127.0.0.1:' + sim.moonraker.port, true))
       assert.match(result, /Connected/)

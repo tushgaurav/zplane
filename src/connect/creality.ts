@@ -99,6 +99,7 @@ export function crealityStatus(raw: Raw, transition = false): Omit<DeviceStatus,
   } else if (file && state === 4) status.state = 'cancelled'
   else if (file && state === 3) {
     status.state = 'error'
+    status.failed = true
     status.message = 'The print failed. Check the printer’s screen.'
   } else if (file && (state === 1 || state === 9)) {
     status.state = 'printing'
@@ -473,6 +474,18 @@ export class CrealityClient extends BaseClient {
       throw new ConnectError('busy', 'There is no print to cancel.')
     await this.command({ stop: 1 })
     this.transition()
+  }
+
+  async clearError() {
+    if (this.status.state !== 'error' || this.status.failed) return
+    await this.command({ cleanErr: 1 })
+    // A fault that is still there, such as a heater fault, comes straight back.
+    const end = Date.now() + 5000
+    while (Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 250))
+      if (this.closed || this.status.state !== 'error' || this.status.failed) return
+    }
+    throw new ConnectError('refused', 'The printer kept the error. Check its screen.')
   }
 
   close() {

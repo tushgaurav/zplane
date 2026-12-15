@@ -71,6 +71,7 @@ test('K1 state codes and transitions map to device states', () => {
   assert.equal(at({ state: 7 }).state, 'busy')
   assert.equal(at({ state: 4 }).state, 'cancelled')
   assert.equal(at({ state: 3 }).state, 'error')
+  assert.equal(at({ state: 3 }).failed, true, 'a failed print leaves the printer ready for the next')
   assert.equal(at({ state: 9 }).state, 'printing')
   const done = at({ state: 2, printProgress: 100, printLeftTime: 0 })
   assert.equal(done.state, 'finished')
@@ -82,6 +83,7 @@ test('K1 state codes and transitions map to device states', () => {
   const failed = at({ state: 1, err: { errcode: 2839, key: 12 } })
   assert.equal(failed.state, 'error')
   assert.match(failed.message!, /2839/)
+  assert.equal(failed.failed, undefined, 'a fault has to be cleared before the next print')
   assert.equal(crealityStatus({ ...idle, TotalLayer: 0, layer: 0 }).layers, undefined)
 })
 

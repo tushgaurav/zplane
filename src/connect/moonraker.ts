@@ -96,6 +96,8 @@ export function moonrakerStatus(
   next.state = states[stats.state ?? 'standby'] ?? 'idle'
   if (stats.filename) next.file = stats.filename
   if (stats.message) next.message = stats.message
+  // print_stats reports a failed print as error while Klipper itself stays ready.
+  if (next.state === 'error') next.failed = true
   if (next.state === 'printing' || next.state === 'paused' || next.state === 'finished') {
     const progress = status.virtual_sdcard?.progress ?? status.display_status?.progress ?? 0
     const elapsed = stats.print_duration ?? 0

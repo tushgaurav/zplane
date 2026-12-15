@@ -128,3 +128,32 @@ test('the K1 driver prints the exact file picked and never overwrites the one pr
   assert.notEqual(client.status.state, 'idle')
   await client.cancel().catch(() => {})
 })
+
+test('the K1 driver clears a printer fault', async (t) => {
+  const sim = await startFakePrinter({ speed: 200, tickMs: 20 })
+  t.after(() => sim.close())
+  const client = new CrealityClient({
+    id: 'k1',
+    name: 'K1',
+    kind: 'creality',
+    host: '127.0.0.1',
+    port: sim.k1.port,
+    added: 0,
+  })
+  t.after(() => client.close())
+  const until = async (check: () => boolean) => {
+    const end = Date.now() + 5000
+    while (!check()) {
+      if (Date.now() > end) throw new Error('Timed out at ' + client.status.state)
+      await new Promise((r) => setTimeout(r, 20))
+    }
+  }
+  await until(() => client.status.state === 'idle')
+  sim.setState({ error: { errcode: 2839, key: 12 } })
+  await until(() => client.status.state === 'error')
+  assert.match(client.status.message!, /2839/)
+  assert.equal(client.status.failed, undefined)
+  await client.clearError()
+  assert.equal(client.status.state, 'idle')
+  assert.equal(sim.state.error.errcode, 0)
+})
