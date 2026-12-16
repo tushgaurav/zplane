@@ -55,8 +55,9 @@ import {
   ScanLine,
   Triangle,
   LayoutGrid,
-  ArrowRightLeft, 
-  CopyPlus
+  ArrowRightLeft,
+  CopyPlus,
+  Router,
 } from 'lucide-react'
 import { zip } from 'fflate'
 import {
@@ -132,6 +133,8 @@ import type { MachineSettings } from './engine/types'
 import { LayerChart, MoveScrubber, PreviewInsights, usePreviewInsights } from './PreviewTools'
 import { expertDefaults } from './engine/processSettings'
 import { thumbnailSetting } from './io/thumbnailExport'
+import { DevicePage, type DeviceFocus, type PlateJob } from './DevicePage'
+import { SendToPrinter } from './SendToPrinter'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -187,6 +190,8 @@ function App() {
   const [paths, setPaths] = useState(pathDefaults),
     [solo, setSolo] = useState(false),
     [playing, setPlaying] = useState(false)
+  // The Device page covers the workspace while set. The viewport stays mounted underneath.
+  const [devicePage, setDevicePage] = useState<DeviceFocus>()
   const job = useRef<AbortController | null>(null),
     view = useRef<Workspace | null>(null)
   const host = useRef<HTMLDivElement>(null),
@@ -234,6 +239,12 @@ function App() {
     setPopup('')
   }
   const fail = (e: unknown) => setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
+  const openDevice = (focus: DeviceFocus = {}) => {
+    setDevicePage(focus)
+    setPopup('')
+    setSheet(false)
+    setPlaying(false)
+  }
   // Slices of plates that still exist unchanged are kept. Everything else is dropped.
   const resetSlice = (next: Project) => {
     job.current?.abort()
@@ -287,6 +298,7 @@ function App() {
   }
   const home = () => view.current?.view('home')
   const replace = (next: Project) => {
+    setDevicePage(undefined)
     change({ plates: undefined, active: undefined, actions: undefined, ...next }, next.parts[0]?.id)
     setTool('select')
     close()
@@ -319,6 +331,7 @@ function App() {
   }
   async function load(files: FileList | null) {
     if (!files?.length || working) return
+    setDevicePage(undefined)
     const list = Array.from(files)
     if (file.current) file.current.value = ''
     if (list.some((f) => /\.(gcode|gco|g)$/i.test(f.name))) {
@@ -385,6 +398,17 @@ function App() {
   // Every G-code file leaves through exportGcode, for one plate or all of them.
   const plateGcode = (i: number) =>
     exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })
+  // The active plate as the Device page and Send to Printer upload it.
+  const plateJob: PlateJob | undefined =
+    result?.gcode && output !== '3mf'
+      ? {
+          name: (fileName + '.gcode').replace(/[/\\:*?"<>|]/g, '-'),
+          size: result.gcode.length,
+          profile: s.printer,
+          bed: s.bed,
+          file: async () => new Blob([await plateGcode(plate)], { type: 'text/plain' }),
+        }
+      : undefined
   // Layer actions belong to the active plate and apply at export, so editing them keeps the slice.
   const editActions = (list: LayerAction[]) =>
     change({ actions: list.length ? sortActions(list) : undefined })
@@ -411,6 +435,7 @@ function App() {
       setTool('select')
       close()
       home()
+      setDevicePage(undefined)
       const at = activeIndex(next)
       setToast(`${part.name} is on ${plateName(platesOf(next)[at], at)}. Slice it to see the steps.`)
     } catch (e) {
@@ -776,6 +801,16 @@ function App() {
       )
         return
       const k = e.key.toLowerCase()
+      // Workspace shortcuts would act on a plate the Device page hides. Saving and
+      // stopping a slice started from the page still work.
+      if (devicePage) {
+        if (k === 'escape' && working) job.current?.abort()
+        else if ((e.metaKey || e.ctrlKey) && k === 's' && !working) {
+          e.preventDefault()
+          save('zplane')
+        }
+        return
+      }
       if (k === 'escape') {
         if (working) job.current?.abort()
         else if (popup) setPopup('')
@@ -930,13 +965,30 @@ function App() {
           )}
         </div>
         <nav>
-          <button aria-pressed={!show} onClick={prepare}>
+          <button
+            aria-pressed={!show && !devicePage}
+            onClick={() => {
+              setDevicePage(undefined)
+              prepare()
+            }}
+          >
             <Box />
             Prepare
           </button>
-          <button aria-pressed={!!show} disabled={(!part && !external) || gpuError} onClick={() => run()}>
+          <button
+            aria-pressed={!!show && !devicePage}
+            disabled={(!part && !external) || gpuError}
+            onClick={() => {
+              setDevicePage(undefined)
+              run()
+            }}
+          >
             <Layers />
             Preview
+          </button>
+          <button aria-pressed={!!devicePage} onClick={() => openDevice()}>
+            <Router />
+            Device
           </button>
         </nav>
         <div className="actions">
@@ -1415,6 +1467,23 @@ function App() {
           </div>
         </aside>
         {sheet && <button className="scrim" aria-label="Hide Settings" onClick={() => setSheet(false)} />}
+        {devicePage && (
+          <DevicePage
+            focus={devicePage}
+            job={plateJob}
+            profile={s.printer}
+            output={output}
+            slice={
+              part && !external && !gpuError && loaded
+                ? () => {
+                    setDevicePage(undefined)
+                    run()
+                  }
+                : undefined
+            }
+            notify={setToast}
+          />
+        )}
       </main>
       {dialog === 'Calibration' && (
         <Calibration
@@ -1689,6 +1758,17 @@ function App() {
             <Download />
             Download G-Code · {fmt(show.gcode.length / 1e6)} MB
           </button>
+          {plateJob && (
+            <SendToPrinter
+              job={plateJob}
+              profile={s.printer}
+              notify={setToast}
+              open={(focus) => {
+                close()
+                openDevice(focus)
+              }}
+            />
+          )}
         </Dialog>
       )}
       {working && (

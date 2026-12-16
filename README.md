@@ -20,6 +20,8 @@ npm run build
 npm run preview
 ```
 
+A copy served from `localhost` can also reach network printers in Firefox and Safari, which block that from the hosted site. See [Network printers](#network-printers).
+
 Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the correct MIME types for JS and WASM. The production service worker caches application assets including the engine after the first successful online load. Close open tabs to activate a newer build. The development server skips this cache. The editor stores its last project in IndexedDB per origin. Download a project file before changing hosts, clearing site data or relying on private browsing.
 
 ## First slice
@@ -201,6 +203,41 @@ Placeholders are written as `{name}` or `[name]`. OrcaSlicer and PrusaSlicer spe
 
 After any custom start block Zplane writes `G90`, `M83` and `G92 E0`, so the print always uses absolute positions and relative extrusion. G-code is only written into the exported file. Nothing is run in the browser. **Export G-Code** says when custom G-code is in use and whether the printer is saved in this browser or only stored in the project, and **View Custom G-Code** shows it before you download. Bambu Lab printers still export 3MF only.
 
+## Network printers
+
+![The Device tab with a K1 Max printing the Spur Gear](docs/device.png)
+
+**Device**, next to Prepare and Preview, sends sliced plates to printers on your network and shows what they are doing. Choose **Add Printer**, pick the printer type, enter the printer's IP address and select **Test Connection**. The model the printer reports becomes its name. Printers are saved in this browser.
+
+| Printer type        | For                                                         | Connects to                                     |
+| ------------------- | ----------------------------------------------------------- | ----------------------------------------------- |
+| Creality K1 Series  | K1, K1C, K1 Max and K1 SE on stock Creality firmware        | WebSocket on port 9999, file uploads on port 80 |
+| Klipper (Moonraker) | A rooted K1 with Fluidd or Mainsail, or any Klipper printer | Moonraker's HTTP API on port 7125               |
+
+The list on the left shows each printer's state. The selected printer shows the job's progress, elapsed and remaining time and layer, the nozzle, bed and chamber temperatures, and the G-code files stored on it.
+
+- **Pause**, **Resume** and **Cancel Print** act on the current job. **Print** next to a stored file starts it. A K1 that reports a fault won't take a new print until you choose **Clear Error** or clear it on its screen. A print that failed doesn't block the next one.
+- **Send Current Plate** uploads the active plate's G-code, the same file **Export G-Code** downloads. **Upload and Print** also starts it when the printer is idle. **Export G-Code** has the same buttons under **Send to Printer**.
+- Each printer has a Zplane printer profile. A plate sliced for a different profile gets a warning before you send it, and so does a plate sliced for a larger bed than the K1 model reports, such as a K1 Max plate on a K1C.
+- A K1 starts the file as Creality Print does with its pre-print calibration switched off. The `START_PRINT` macro in the file runs as usual. Spaces in file names become underscores, as in OrcaSlicer.
+- The stock K1 sends no CORS headers, so a browser can't read the reply to an upload or follow its progress. Zplane confirms each upload from the printer's file list instead.
+
+### Browser access
+
+Zplane is served over HTTPS and printers answer on plain HTTP, which browsers restrict. When a printer can't be reached, the Device tab says which of these is the cause and what to change.
+
+- **Chrome and Edge 147 or newer** ask once to access devices on your local network. Allow it. Enter the printer by IP address or `.local` name, because Chrome only opens the K1's WebSocket to those. On macOS the browser also needs Local Network access under System Settings → Privacy & Security.
+- **Firefox and Safari** block these connections from an HTTPS page. Use Chrome or Edge, or [run Zplane locally](#run-locally) and open it at `http://localhost`, where every browser can reach the printer.
+- **Moonraker** only answers web pages listed in its configuration. Add Zplane's address to `cors_domains` in `moonraker.conf`, then restart Moonraker. On a rooted K1 the file is `/usr/data/printer_data/config/moonraker.conf`, also open in the configuration editor of Fluidd and Mainsail. Reinstalling Moonraker with the K1 Helper Script replaces the file. Its default list already includes `*://localhost:*`.
+
+```ini
+[authorization]
+cors_domains:
+  https://zplane.nodebench.com
+```
+
+Moonraker set up by the Helper Script trusts every private network, so no API key is needed. Otherwise copy the key from the settings in Fluidd or Mainsail into **Edit Printer**.
+
 ## Layer actions
 
 ![A pause and a filament change marked on the layer slider](docs/layer-actions.png)
@@ -259,7 +296,8 @@ Move coordinates are in millimeters from the front-left corner. Rotation uses de
 
 ## Scope and limits
 
-- The current engine targets a rectangular bed, a single extruder, 1.75 mm filament and a front-left XY origin. The Ender and CR-10 profiles use generic Marlin start and end commands. Custom printers accept other bed dimensions. There is no direct printer connection.
+- The current engine targets a rectangular bed, a single extruder, 1.75 mm filament and a front-left XY origin. The Ender and CR-10 profiles use generic Marlin start and end commands. Custom printers accept other bed dimensions.
+- Network printing hasn't been tried on a physical printer yet. The K1 protocol was taken from the source of Creality Print, OrcaSlicer and Home Assistant integrations, and the drivers are tested against a simulated K1 and Moonraker (`npm run printer:fake`).
 - No physical printer has been used to validate these profiles, the library printers, the pause and filament change sequences or the calibration towers. Confirm dimensions, firmware behavior, homing, machine limits, temperatures, leveling requirements, prime routine and relative extrusion before using an export. The generic startup homes the machine and does not supply a machine-specific leveling routine.
 - Time, mass and cost are estimates. Heating, calibration, actual acceleration limits and filament density can affect real results. Preview colors represent path roles. Extrusions use the slicer’s path widths and the configured layer height. Their shape is approximate. Thin lines indicate travel without extrusion. Overlap checks use object bounds. Inspect the preview for intersections and unsupported regions.
 - STL and OBJ coordinates are interpreted as millimeters with Z up. 3MF uses declared units and transforms. Meshes within one file are merged. Textures, material assignments and proprietary slicer settings are omitted.
@@ -273,7 +311,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser test builds and serves the app on a temporary local port, waits for the offline cache, disconnects the browser from the network and exercises editing, recovery, STL and 3MF exports and imports, project files, slicing, comparison, preview, download, the model tools, presets, the project library, a third-party G-code file, build plates, expert settings, custom and library printers, shapes and Booleans, the filament and process libraries, layer actions, a calibration tower and phone-sized controls. To exercise an existing server, set `URL` when invoking `node tests/browser.mjs`.
+The browser test builds and serves the app on a temporary local port, waits for the offline cache, disconnects the browser from the network and exercises editing, recovery, STL and 3MF exports and imports, project files, slicing, comparison, preview, download, the model tools, presets, the project library, a third-party G-code file, build plates, expert settings, custom and library printers, shapes and Booleans, the filament and process libraries, layer actions, a calibration tower, network printers and phone-sized controls. To exercise an existing server, set `URL` when invoking `node tests/browser.mjs`. Network printers are tested against `scripts/fake-printer.mjs`, a simulated stock K1 and Moonraker on one machine. Run it with `npm run printer:fake` and add `127.0.0.1:8999` as a Creality K1 Series printer or `127.0.0.1:7125` as a Klipper (Moonraker) printer.
 
 - `src/scene.ts` contains the Three.js viewport, model interaction and layer renderer.
 - `src/project.ts` provides the transform and placement calculations shared by the viewport and slicer.
@@ -281,7 +319,8 @@ The browser test builds and serves the app on a temporary local port, waits for 
 - `src/io/` handles mesh formats, project serialization, the project library in IndexedDB and the G-code reader.
 - `src/geometry/` contains print analysis, orientation ranking, mesh repair, shell splitting, the Manifold-based cut and Booleans, primitive shapes, 3D text and the calibration towers, each with unit tests.
 - `src/models/` contains six original procedural meshes and geometry tests.
-- `scripts/` generates the production cache and third-party notices.
+- `src/connect/` holds the network printer drivers for stock K1 firmware and Moonraker, the saved printer list and the connection help.
+- `scripts/` generates the production cache and third-party notices, and holds the printer simulator.
 
 ## Engine and distribution
 
