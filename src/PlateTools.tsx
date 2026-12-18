@@ -24,13 +24,13 @@ import {
   plateState,
   platesOf,
 } from './plates'
+import { totalCost } from './pricing'
 import { printerOf } from './printers'
 import { duration, fmt, partId, type Part, type Project } from './project'
 import './plates.css'
 
 type Sliced = (parts: Part[]) => SliceResult | undefined
 const objects = (n: number) => (n === 1 ? '1 object' : n + ' objects')
-const cost = (p: Project, grams: number) => '$' + ((p.price * grams) / 1000).toFixed(2)
 const stateText = {
   empty: 'Empty',
   outside: 'Outside Build Volume',
@@ -204,7 +204,7 @@ export function PlateList({
               <span className="plate-figures">
                 <strong>{duration(result.seconds)}</strong>
                 <small>
-                  {fmt(result.grams)} g · {cost(p, result.grams)}
+                  {fmt(result.grams)} g · {totalCost(p, result)}
                 </small>
               </span>
             ) : (
@@ -218,7 +218,7 @@ export function PlateList({
       <Row label={`Sliced ${done.length} of ${rows.length - rows.filter((r) => r.state === 'empty').length}`}>
         <strong>
           {done.length
-            ? `${duration(total.seconds)} · ${fmt(total.grams)} g · ${cost(p, total.grams)}`
+            ? `${duration(total.seconds)} · ${fmt(total.grams)} g · ${totalCost(p, total)}`
             : 'No estimate yet'}
         </strong>
       </Row>

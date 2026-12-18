@@ -10,14 +10,27 @@ import {
   Pencil,
   Save,
   Search,
+  Globe,
   Thermometer,
   Trash2,
+  Zap,
   Upload,
 } from 'lucide-react'
 import { Num, Row, Select, Spool, Switch } from './controls'
 import { expertDefaults } from './engine/processSettings'
 import { printerOf } from './printers'
 import { colors, materials, type Project } from './project'
+import {
+  costLimits,
+  costOf,
+  estimatedWatts,
+  filamentPrice,
+  regionOf,
+  regions,
+  rememberRegion,
+  type CostSettings,
+  type Region,
+} from './pricing'
 import {
   builtInFilament,
   filamentLimits,
@@ -41,7 +54,7 @@ import { loadCatalog, searchCatalog, type Catalog, type CatalogEntry } from './e
 import type { FilamentSettings } from './engine/types'
 import './filament.css'
 
-const generic = (name: string, maxBed: number): SavedFilament => {
+const generic = (name: string, maxBed: number, region: Region): SavedFilament => {
   const m = materials.find((x) => x.name === name)!
   return {
     format: 'zplane.filament',
@@ -50,7 +63,7 @@ const generic = (name: string, maxBed: number): SavedFilament => {
     nozzleTemp: m.nozzleTemp,
     bedTemp: Math.min(m.bedTemp, maxBed),
     fan: m.fan,
-    price: m.price,
+    price: filamentPrice(region, m.name),
     filament: builtInFilament(m.name),
   }
 }
@@ -80,7 +93,15 @@ type Mode = 'browse' | { name: string; previous?: string } | { remove: string }
 export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Project>) => void }) {
   const s = p.settings
   const profile = printerOf(s)!
-  const [draft, setDraft] = useState(() => fromProject(s, p.price, p.color))
+  const [draft, setDraft] = useState(() => fromProject(s, costOf(p).price, p.color))
+  const [cost, setCost] = useState<CostSettings>(() => {
+    const c = costOf(p)
+    return { region: c.region.name, electricity: c.electricity, watts: p.cost?.watts }
+  })
+  const region = regionOf(cost.region)
+  // OrcaSlicer presets price in US dollars. Elsewhere a preset takes the region's price for its type.
+  const local = (entry: SavedFilament) =>
+    region.currency === 'USD' ? entry : { ...entry, price: filamentPrice(region, entry.material) }
   const [library, setLibrary] = useState<SavedFilament[]>([])
   const raw = useRef<string | null>(null)
   const [mode, setMode] = useState<Mode>()
@@ -177,7 +198,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       // The parent preset comes from the bundled library. Without it the file's own values still apply.
       const catalog = await loadCatalog().catch(() => undefined)
       const { entry, notes } = readOrcaFilament(json, (name) => catalog?.settingsFor(name) ?? null)
-      pick(entry, [
+      pick(local(entry), [
         `Imported ${entry.filament.name} from OrcaSlicer. Save it to keep it in this browser.`,
         ...(catalog
           ? []
@@ -196,7 +217,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
         choose={(entry, settings) => {
           try {
             const mapped = fromOrca(settings, entry.name, entry.vendor === 'Other' ? undefined : entry.vendor)
-            pick(mapped.entry, mapped.notes)
+            pick(local(mapped.entry), mapped.notes)
           } catch (e) {
             setMode(undefined)
             setError(message(e))
@@ -248,7 +269,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
           <button
             key={m.name}
             aria-pressed={isGeneric(draft) && m.name === draft.material}
-            onClick={() => pick({ ...generic(m.name, profile.maxBed), color })}
+            onClick={() => pick({ ...generic(m.name, profile.maxBed, region), color })}
           >
             {m.name}
           </button>
@@ -488,17 +509,6 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       <Row label="Fan speed" icon={Fan}>
         <Num label="Fan speed" value={draft.fan} max={100} unit="%" onChange={(fan) => edit({ fan })} />
       </Row>
-      <Row label="Cost per kilogram" icon={Coins}>
-        <Num
-          label="Cost per kilogram"
-          value={draft.price}
-          unit="USD"
-          decimals={2}
-          step={0.5}
-          max={10000}
-          onChange={(price) => edit({ price })}
-        />
-      </Row>
       <h4>Material</h4>
       <Row label="Material type">
         <input
@@ -524,6 +534,61 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
         />
       </Row>
       {f.pressureAdvance !== undefined && nums(['pressureAdvance'])}
+      <h4>Cost</h4>
+      <Row label="Region" icon={Globe}>
+        <Select
+          label="Region"
+          value={region.name}
+          options={regions.map((r) => r.name)}
+          onChange={(name) => {
+            const next = regionOf(name)
+            setCost({ ...cost, region: next.name, electricity: next.electricity })
+            edit({ price: filamentPrice(next, type) })
+          }}
+        />
+      </Row>
+      <Row label="Cost per kilogram" icon={Coins}>
+        <Num
+          label="Cost per kilogram"
+          value={draft.price}
+          unit={region.currency}
+          decimals={2}
+          step={draft.price >= 100 ? 50 : 0.5}
+          max={10000}
+          onChange={(price) => edit({ price })}
+        />
+      </Row>
+      <Row label="Electricity per kWh" icon={Zap}>
+        <Num
+          label="Electricity per kWh"
+          value={cost.electricity}
+          unit={region.currency}
+          decimals={2}
+          step={cost.electricity >= 1 ? 0.5 : 0.01}
+          max={costLimits.electricity.max}
+          onChange={(electricity) => setCost({ ...cost, electricity })}
+        />
+      </Row>
+      <Row label="Printer power" icon={Zap}>
+        <Num
+          label="Printer power"
+          value={cost.watts ?? estimatedWatts({ ...s, bedTemp: draft.bedTemp })}
+          unit="W"
+          step={5}
+          min={costLimits.watts.min}
+          max={costLimits.watts.max}
+          onChange={(watts) =>
+            setCost({
+              ...cost,
+              watts: watts === estimatedWatts({ ...s, bedTemp: draft.bedTemp }) ? undefined : watts,
+            })
+          }
+        />
+      </Row>
+      <p className="filament-rule">
+        Printer power is the average draw over a print, heating included. Zplane estimates it from the bed
+        size and temperature until you change it. A plug-in power meter gives the real figure.
+      </p>
       <h4>Overrides</h4>
       {group(cooling, 'Cooling override')}
       {group(retraction, 'Retraction override')}
@@ -546,9 +611,11 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
             embedded?.retraction !== undefined || s.filament?.retraction !== undefined
               ? undefined
               : s.retraction
+          rememberRegion(cost.region)
           done({
             color,
             price: draft.price,
+            cost,
             settings: {
               ...s,
               material,

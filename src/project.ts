@@ -3,6 +3,7 @@ import { printers } from './printers'
 import { samples, type Sample } from './models'
 import type { Settings } from './engine'
 import type { LayerAction } from './engine/layerActions'
+import { defaultCost, filamentPrice, regionOf, type CostSettings } from './pricing'
 
 export { printers }
 
@@ -27,7 +28,10 @@ export type Project = {
   actions?: LayerAction[]
   settings: Settings
   color: string
+  /** Filament price per kilogram, in the currency of `cost.region`. */
   price: number
+  /** Region, electricity rate and printer power. Absent in projects saved before regions, see costOf. */
+  cost?: CostSettings
   /** Every plate in order, present once a project has more than one. The active
    * entry's own `parts` may be stale: `parts` above is the live list. See plates.ts. */
   plates?: Plate[]
@@ -36,10 +40,10 @@ export type Project = {
   thumbnails?: string
 }
 export const materials = [
-  { name: 'PLA', nozzleTemp: 205, bedTemp: 60, fan: 100, price: 20 },
-  { name: 'PETG', nozzleTemp: 235, bedTemp: 75, fan: 40, price: 24 },
-  { name: 'ABS', nozzleTemp: 240, bedTemp: 95, fan: 0, price: 22 },
-  { name: 'TPU', nozzleTemp: 220, bedTemp: 50, fan: 70, price: 32 },
+  { name: 'PLA', nozzleTemp: 205, bedTemp: 60, fan: 100 },
+  { name: 'PETG', nozzleTemp: 235, bedTemp: 75, fan: 40 },
+  { name: 'ABS', nozzleTemp: 240, bedTemp: 95, fan: 0 },
+  { name: 'TPU', nozzleTemp: 220, bedTemp: 50, fan: 70 },
 ]
 export const colors = [
   '#365efa',
@@ -66,6 +70,7 @@ export function newPart(name: string, geometry: BufferGeometry, sample?: string)
   return { name, geometry, sample, id: partId(), x: 0, y: 0, rotation: [0, 0, 0], scale: [1, 1, 1] }
 }
 export function initial(sample?: Sample): Project {
+  const cost = defaultCost()
   return {
     name: sample?.name ?? 'Untitled',
     parts: sample ? [newPart(sample.name, sample.create(), sample.id)] : [],
@@ -93,7 +98,8 @@ export function initial(sample?: Sample): Project {
       travelSpeed: 120,
     },
     color: colors[0],
-    price: 20,
+    price: filamentPrice(regionOf(cost.region), 'PLA'),
+    cost,
   }
 }
 export function demo() {

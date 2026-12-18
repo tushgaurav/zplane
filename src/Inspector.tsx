@@ -15,11 +15,11 @@ import {
   Cylinder,
   Fan,
   Clock3,
-  Coins,
   ArrowLeftRight,
   ChartNoAxesColumn,
   type LucideIcon,
 } from 'lucide-react'
+import { CostTile } from './CostBreakdown'
 import { ProcessTools } from './ProcessTools'
 import { automatic } from './engine/processSettings'
 import { printerOf } from './printers'
@@ -249,10 +249,7 @@ export function PreviewInfo({
           <Cylinder />
           Filament<strong>{fmt(r.grams)} g</strong>
         </div>
-        <div>
-          <Coins />
-          Cost<strong>${((p.price * r.grams) / 1000).toFixed(2)}</strong>
-        </div>
+        <CostTile p={p} r={r} />
       </div>
       {plate && (
         <Row label="Plate">

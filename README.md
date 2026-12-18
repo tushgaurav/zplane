@@ -25,7 +25,7 @@ Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the
 ## First slice
 
 1. Orbit the Helix Vase or use the project name menu to open the sample library. Try the calibration cube for a quick slice. Dropping a model onto the unchanged starter vase replaces it. Later imports add objects to the plate.
-2. Choose a printer, nozzle, material, temperatures and filament price. The in-app price field uses USD per kilogram. On phones, open the bottom settings sheet.
+2. Choose a printer, nozzle, material, temperatures and filament price. Prices are per kilogram in your region's currency, India by default. On phones, open the bottom settings sheet.
 3. Select a preset or use **Compare Presets** to run three slices with the current plate. Optional time and filament limits highlight the finest preset that fits. Selecting a result applies its layer height, wall count, speed and infill density.
 4. Select **Slice Plate**. Scrub through layers, isolate one, and toggle travel, walls, fill, supports and adhesion paths. Each plate keeps its own slice until the plate or the settings change, and only that slice can be exported.
 5. Inspect the machine details and G-code before any physical print. **Save Project** creates a portable `.zplane` file containing models, transforms and settings. STL and 3MF exports contain visible geometry only.
@@ -121,7 +121,22 @@ Open **Filament** to pick a generic PLA, PETG, ABS or TPU, or **Browse Library**
 
 **Save** keeps a filament under **My filaments** in this browser. Rename, delete, export it as JSON and import it in another browser. **Import OrcaSlicer Filament** reads a filament preset exported from OrcaSlicer on top of the library preset it inherits from. The filament you apply is stored in the project file, so it opens the same way anywhere.
 
-Temperatures above the selected printer's limits are lowered, with a note. The filament's flow ratio multiplies the expert flow ratio. Its pressure advance, cooling, retraction speed, Z-hop and minimum travel replace the process defaults, but an expert setting you changed still wins. Its retraction length replaces the printer default. Weight and cost use the filament's density and diameter. The engine does not use a minimum fan speed or minimum print speed, so those are not imported.
+Temperatures above the selected printer's limits are lowered, with a note. The filament's flow ratio multiplies the expert flow ratio. Its pressure advance, cooling, retraction speed, Z-hop and minimum travel replace the process defaults, but an expert setting you changed still wins. Its retraction length replaces the printer default. Weight and cost use the filament's density and diameter.
+
+### Cost
+
+The Cost figure after slicing is filament plus electricity. Hover it, or tap its info button, for the breakdown. Under **Cost** in Filament, pick a region to set the currency and default prices, and edit the price per kilogram, the electricity rate and the printer's power draw. New projects use the region you chose last.
+
+| Region | Electricity per kWh | PLA | PETG | ABS | ASA | TPU | PA | PC |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| India (INR) | 9 | 800 | 800 | 900 | 1,400 | 1,600 | 2,600 | 2,400 |
+| United States (USD) | 0.18 | 20 | 22 | 22 | 27 | 35 | 50 | 35 |
+| Europe (EUR) | 0.28 | 22 | 24 | 24 | 30 | 35 | 50 | 45 |
+| United Kingdom (GBP) | 0.26 | 18 | 20 | 20 | 25 | 30 | 42 | 38 |
+
+India PLA, PETG and TPU are store-brand 1 kg spools on 3idea.in in December 2026. Its ABS, ASA, PA and PC prices are estimates. Electricity rates are from the EIA (United States, September 2026), Eurostat (EU average, first half of 2026) and the Ofgem price cap (United Kingdom, October to December 2026). Presets from the filament library carry OrcaSlicer's prices in US dollars, so outside the United States they take the region's price for their type.
+
+Unless you enter the printer's power, Zplane estimates the average draw as 45 W plus the bed heater, which grows with the bed area and its temperature: about 85 W for a 220 mm bed at 60 °C and 150 W for a 256 mm bed at 100 °C. A plug-in power meter gives the real figure. Projects saved before regions existed priced filament in US dollars. Outside the United States they show the region's price until you apply a filament. The engine does not use a minimum fan speed or minimum print speed, so those are not imported.
 
 ## Preview insights
 
