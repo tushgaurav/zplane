@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="#315cf6">
+  <title>Zplane — Fold</title>
+  <path d="M8 24 48 4 88 24 8 64V44L28 34Z"/>
+  <path d="M8 24 48 4 88 24 8 64V44L28 34Z" transform="rotate(180 48 48)"/>
+</svg>
