@@ -3,6 +3,7 @@ import { chromium } from 'playwright'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import { strFromU8, unzipSync } from 'fflate'
+import { startFakePrinter } from '../scripts/fake-printer.mjs'
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 const server = process.env.URL ? null : await preview({ preview: { host: '127.0.0.1', port: 0 } })
 try {
@@ -1087,6 +1088,109 @@ try {
     await btn('Calibration Cube').click()
     assert.match(await page.locator('.status').innerText(), /20 × 20 × 20/)
     console.log('Preview color modes, feature times, layer chart, move scrubber and thumbnails OK')
+  }
+  {
+    // Network printers, against the simulated K1 and Moonraker in scripts/fake-printer.mjs.
+    if (server) await page.context().setOffline(false)
+    const sim = await startFakePrinter({ speed: 200, tickMs: 50 })
+    const strict = await startFakePrinter({ strictCors: true })
+    const known = errors.length
+    try {
+      const badge = (state) => page.locator('.device-badge.is-' + state).waitFor({ timeout: 20000 })
+      const addPrinter = async (address, klipper) => {
+        await page.locator('.device-page').getByRole('button', { name: 'Add Printer' }).first().click()
+        const add = page.getByRole('dialog', { name: 'Add Printer' })
+        if (klipper) await add.getByRole('radio', { name: /Klipper/ }).click()
+        await add.getByRole('textbox', { name: 'Printer address' }).fill(address)
+        await add.getByRole('button', { name: 'Test Connection' }).click()
+        const result = add.locator('.device-ok, .connection-help').first()
+        await result.waitFor({ timeout: 20000 })
+        return { add, result: await result.innerText() }
+      }
+      const previousPrinter = (await printerButton.innerText()).split('\n')[0]
+      await printerButton.click()
+      await btn('Creality K1').click()
+      await btn('Apply Printer').click()
+      await btn('Device').click()
+      assert.equal(await btn('Device').getAttribute('aria-pressed'), 'true')
+      let { add, result } = await addPrinter('127.0.0.1:' + sim.k1.port)
+      assert.match(result, /K1 Max/)
+      await add.getByRole('button', { name: 'Add Printer' }).click()
+      await add.waitFor({ state: 'detached' })
+      await badge('idle')
+      assert.match(await page.locator('.device-page').innerText(), /Nozzle[\s\S]*Bed[\s\S]*Chamber/)
+      // Slice from the Device page, then upload and print the plate on the K1.
+      await page.locator('.device-send').getByRole('button', { name: 'Slice Plate' }).click()
+      await page.getByRole('button', { name: /^Export G-Code/ }).waitFor({ timeout: 60000 })
+      await btn('Device').click()
+      await page.locator('.device-send').getByRole('button', { name: 'Upload and Print' }).click()
+      await badge('printing')
+      assert.equal(sim.state.printState, 'printing')
+      const [[name, stored]] = [...sim.state.files]
+      assert.match(name, /^[^ ]+\.gcode$/, 'spaces are replaced for the K1')
+      assert.match(stored.data.toString(), /; thumbnail begin[\s\S]*START_PRINT/)
+      await page.locator('.file-list').getByText(name).waitFor()
+      await btn('Pause').click()
+      await badge('paused')
+      await btn('Resume').click()
+      await badge('printing')
+      await btn('Cancel Print').click()
+      await page
+        .getByRole('dialog', { name: 'Cancel Print' })
+        .getByRole('button', { name: 'Cancel Print' })
+        .click()
+      await badge('cancelled')
+      assert.equal(sim.state.printState, 'cancelled')
+      // A printer fault blocks the next print until it is cleared from here.
+      sim.setState({ error: { errcode: 2839, key: 12 } })
+      await badge('error')
+      const printButton = page.locator('.device-send').getByRole('button', { name: 'Upload and Print' })
+      assert.equal(await printButton.isDisabled(), true)
+      await btn('Clear Error').click()
+      await badge('cancelled')
+      assert.equal(await printButton.isDisabled(), false)
+      // Moonraker on the same simulated machine, used from the Export G-Code dialog.
+      ;({ add, result } = await addPrinter('127.0.0.1:' + sim.moonraker.port, true))
+      assert.match(result, /Connected/)
+      await add.getByRole('button', { name: 'Add Printer' }).click()
+      await add.waitFor({ state: 'detached' })
+      await btn('Preview').click()
+      await page.getByRole('button', { name: /^Export G-Code/ }).click()
+      const exporter = page.getByRole('dialog', { name: 'Export G-Code' })
+      const choice = exporter.getByRole('combobox', { name: 'Network printer' })
+      await choice.selectOption({ label: await choice.locator('option').nth(1).innerText() })
+      await exporter.getByRole('button', { name: 'Upload', exact: true }).click({ timeout: 20000 })
+      await exporter
+        .locator('.device-ok')
+        .filter({ hasText: /Uploaded to/ })
+        .waitFor({ timeout: 30000 })
+      assert.equal(sim.state.files.size, 2, 'Moonraker keeps the original name next to the K1 copy')
+      await page.keyboard.press('Escape')
+      // A Moonraker that doesn't list this origin, and a printer that is off.
+      await btn('Device').click()
+      ;({ add, result } = await addPrinter('127.0.0.1:' + strict.moonraker.port, true))
+      assert.match(result, /cors_domains/)
+      await page.keyboard.press('Escape')
+      const port = strict.k1.port
+      await strict.close()
+      ;({ add, result } = await addPrinter('127.0.0.1:' + port))
+      assert.match(result, /Nothing answered/)
+      await page.keyboard.press('Escape')
+      await shot('device')
+      await btn('Prepare').click()
+      assert.equal(await page.locator('.device-page').count(), 0)
+      await printerButton.click()
+      await btn(previousPrinter).click()
+      await btn('Apply Printer').click()
+    } finally {
+      await sim.close()
+      await strict.close().catch(() => {})
+      if (server) await page.context().setOffline(true)
+    }
+    // A refused request or a closed port is logged by the browser. Those were expected here.
+    const expected = /CORS|ERR_CONNECTION_REFUSED|ERR_FAILED|WebSocket|Failed to load resource/
+    errors.splice(known, errors.length - known, ...errors.slice(known).filter((e) => !expected.test(e)))
+    console.log('Network printers, upload and print, pause, resume, cancel and connection help OK')
   }
   await page.setViewportSize({ width: 320, height: 640 })
   await btn('Themes').click()

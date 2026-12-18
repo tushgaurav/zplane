@@ -1,0 +1,790 @@
+/* The Device page sits over the workspace, side panel and status bar, so the
+   3D view underneath keeps its state while printers are shown. */
+.device-page {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  background: var(--stage);
+}
+.device-body {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 284px minmax(0, 1fr);
+  overflow: hidden;
+}
+.device-body.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow-y: auto;
+}
+.device-rail {
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.device-rail-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 8px 12px;
+}
+.device-rail-head small {
+  font-variant-numeric: tabular-nums;
+}
+.device-list {
+  display: grid;
+  gap: 3px;
+}
+.device-item {
+  width: 100%;
+  justify-content: start;
+  gap: 11px;
+  padding: 8px 10px 8px 8px;
+  border-radius: 10px;
+  text-align: left;
+}
+.device-item[aria-current='page'] {
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.device-item > span:last-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.device-item strong,
+.device-item small span,
+.send-target small span,
+.device-title h2,
+.device-title small,
+.job-file strong,
+.send-file strong,
+.file-list strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-item strong {
+  font-size: 13px;
+  font-weight: 580;
+  color: var(--ink);
+}
+.device-item[aria-current='page'] strong {
+  color: var(--accent);
+}
+.device-item small,
+.send-target small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.device-item .printer-art,
+.device-item .device-glyph {
+  width: 38px;
+  height: 38px;
+}
+.device-add {
+  width: 100%;
+  margin-top: 10px;
+}
+.device-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: var(--hover);
+  color: var(--muted);
+}
+.device-glyph svg {
+  width: 46%;
+  height: 46%;
+}
+/* Green is ready for a print, accent is printing, hollow is unreachable. */
+.state-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.state-dot:is(.is-idle, .is-finished, .is-cancelled) {
+  background: var(--success);
+}
+.state-dot.is-printing {
+  background: var(--accent);
+}
+.state-dot:is(.is-paused, .is-busy) {
+  background: var(--warning);
+}
+.state-dot.is-error {
+  background: var(--error);
+}
+.state-dot.is-offline {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.state-dot.is-connecting {
+  animation: device-pulse 1.2s ease-in-out infinite;
+}
+@keyframes device-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+.spin {
+  color: var(--accent);
+  animation: spin 1s linear infinite;
+}
+.device-main {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  padding: 26px 32px 40px;
+}
+.device-dashboard {
+  max-width: 940px;
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.device-head {
+  justify-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+.device-head .printer-art,
+.device-head .device-glyph {
+  width: 52px;
+  height: 52px;
+}
+.device-title {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.device-title small {
+  font-size: 13px;
+}
+.device-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--raised);
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.device-menu.menu {
+  left: auto;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 220px;
+}
+a.menuitem {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  text-decoration: none;
+}
+.device-message {
+  margin: -4px 0 0;
+}
+.device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.device-job,
+.device-files,
+/* Without temperatures, the send card takes the whole row. */
+.device-send:nth-child(2) {
+  grid-column: 1 / -1;
+}
+.device-card {
+  min-width: 0;
+  background: var(--surface);
+  border-radius: 14px;
+  box-shadow: var(--raised);
+  padding: 18px 20px 20px;
+}
+.device-card h3 {
+  margin-bottom: 14px;
+}
+.device-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -7px -9px 7px 0;
+}
+.device-card-head h3 {
+  margin: 0;
+}
+.device-waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.device-quiet {
+  margin: 0 0 14px;
+}
+.device-card > .device-quiet:last-child {
+  margin-bottom: 0;
+}
+.device-error {
+  color: var(--error);
+}
+p.device-error {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+.device-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 0;
+  color: var(--success);
+  font-weight: 520;
+}
+.device-ok svg {
+  width: 16px;
+}
+.job-file {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+.job-file svg,
+.file-list li > svg {
+  width: 17px;
+  color: var(--muted);
+}
+.job-file strong {
+  font-size: 14px;
+}
+.job-bar {
+  height: 8px;
+}
+.job-bar.is-paused i {
+  background: var(--warning);
+}
+.job-bar.is-finished i {
+  background: var(--success);
+}
+.job-bar:is(.is-cancelled, .is-error) i {
+  background: var(--muted);
+}
+.job-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 16px 0;
+}
+.job-stats > div,
+.device-temps > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--hover);
+  min-width: 0;
+}
+.job-stats strong,
+.device-temps strong {
+  font-size: 16px;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.device-temps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+.device-temps svg {
+  width: 17px;
+  color: var(--accent);
+  margin-bottom: 3px;
+}
+.device-temps strong {
+  font-size: 18px;
+}
+.device-buttons {
+  display: flex;
+  gap: 10px;
+}
+.device-buttons > * {
+  flex: 1;
+  height: 40px;
+}
+.device-buttons .primary {
+  width: auto;
+  font-size: 13px;
+}
+.device-buttons svg {
+  width: 16px;
+}
+.secondary.danger {
+  color: var(--error);
+}
+.send-file {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+.send-file > svg {
+  color: var(--accent);
+}
+.send-file span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.send-file strong,
+.file-list strong {
+  font-size: 13px;
+}
+.device-send .caution {
+  margin: -2px 0 14px;
+}
+.device-hint {
+  display: block;
+  margin-top: 10px;
+  line-height: 1.45;
+}
+.device-transfer {
+  display: grid;
+  gap: 10px;
+}
+.transfer-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.transfer-line strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.transfer-line svg {
+  width: 16px;
+}
+.device-transfer .secondary {
+  justify-self: start;
+}
+.file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.file-list li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.file-list li:last-child {
+  border-bottom: 0;
+}
+.file-list li > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.file-list .secondary {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+  gap: 6px;
+}
+.file-list .secondary svg {
+  width: 14px;
+}
+.device-more {
+  width: 100%;
+  padding: 8px;
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.connection-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connection-title svg {
+  width: 20px;
+  height: 20px;
+  color: var(--warning);
+}
+.connection-help h3 {
+  margin: 0;
+}
+.connection-message {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.connection-help ol {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+}
+.connection-help .secondary {
+  margin-top: 16px;
+}
+.connection-help.compact {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warning) 28%, var(--border));
+  background: color-mix(in srgb, var(--warning) 6%, var(--surface));
+}
+.connection-help.compact h3 {
+  font-size: 13px;
+}
+.connection-help.compact .connection-title svg {
+  width: 17px;
+  height: 17px;
+}
+.connection-help.compact .connection-message {
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+.connection-help.compact ol {
+  margin-top: 8px;
+  font-size: 12px;
+  gap: 4px;
+}
+.device-empty {
+  width: min(92%, 380px);
+  margin: 24px 0;
+  padding: 30px 28px 26px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--surface);
+  border-radius: 16px;
+  box-shadow: var(--raised);
+}
+.device-empty > svg {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 12px;
+  color: var(--accent);
+  stroke-width: 1.6;
+}
+.device-empty p {
+  margin: 8px 0 20px;
+}
+.device-empty .primary {
+  width: auto;
+  padding: 0 22px;
+}
+.device-empty small {
+  margin-top: 16px;
+  line-height: 1.5;
+}
+.device-form {
+  display: grid;
+}
+.device-form label,
+.device-label {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink);
+}
+.device-label {
+  margin-bottom: 6px;
+}
+.device-form > :first-child {
+  margin-top: 0;
+}
+.device-form label small {
+  margin-left: 4px;
+}
+.device-form > small {
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.dialog .device-form input {
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--ink);
+  font-weight: 450;
+  outline: none;
+}
+.device-form input:focus,
+.device-form .select:focus-within,
+.send-target:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.device-form input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.device-kinds {
+  display: grid;
+  gap: 8px;
+}
+.device-kinds button {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--field);
+  text-align: left;
+  white-space: normal;
+}
+.device-kinds button span {
+  display: grid;
+  gap: 3px;
+}
+.device-kinds strong {
+  font-size: 13px;
+}
+.device-kinds small {
+  line-height: 1.4;
+}
+.device-kinds button[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 0.5px var(--accent);
+}
+.device-kinds button[aria-checked='true'] strong {
+  color: var(--accent);
+}
+.device-form .select,
+.send-target .select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+.device-form .select {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--field);
+}
+.device-form .select span,
+.send-target .select span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-form .select svg,
+.send-target .select svg {
+  width: 15px;
+  color: var(--muted);
+}
+.device-form .select select,
+.send-target .select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.device-dialog-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+.device-dialog-actions > * {
+  flex: 1;
+  height: 43px;
+}
+.device-dialog-actions .primary {
+  width: auto;
+}
+.device-dialog-actions .destructive {
+  background: var(--error);
+  border-color: var(--error);
+  color: var(--surface);
+}
+.device-confirm {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+.send-printer {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.send-printer h4 {
+  margin: 0 0 10px;
+}
+.send-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--field);
+}
+.send-target .printer-art,
+.send-target .device-glyph {
+  width: 40px;
+  height: 40px;
+}
+.send-target > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.send-target strong,
+.send-target .select {
+  font-size: 14px;
+  font-weight: 570;
+}
+.send-printer .caution {
+  margin: 0 0 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .device-item:hover:not([aria-current='page']),
+  .device-kinds button:hover:not([aria-checked='true']),
+  .device-more:hover {
+    background: var(--hover);
+  }
+  .device-dialog-actions .destructive:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error) 88%, var(--ink));
+  }
+  .secondary.danger:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--error) 10%, var(--surface));
+  }
+}
+@media (max-width: 1100px) {
+  .device-body {
+    grid-template-columns: 248px minmax(0, 1fr);
+  }
+  .device-main {
+    padding: 22px 22px 32px;
+  }
+  .device-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Phones stack the printer list above the dashboard and scroll as one page,
+   starting below the floating Prepare, Preview and Device switch. */
+@media (max-width: 760px) {
+  .device-page {
+    padding-top: 62px;
+  }
+  .device-body {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .device-body.is-empty {
+    display: grid;
+    align-items: start;
+  }
+  .device-rail {
+    overflow: visible;
+    padding: 12px 10px;
+    border-right: 0;
+    border-block: 1px solid var(--border);
+  }
+  .device-rail-head {
+    padding-bottom: 8px;
+  }
+  .device-main {
+    overflow: visible;
+    padding: 14px 12px calc(28px + env(safe-area-inset-bottom));
+  }
+  .device-head {
+    gap: 11px;
+  }
+  .device-head .printer-art,
+  .device-head .device-glyph {
+    width: 42px;
+    height: 42px;
+  }
+  .device-title h2 {
+    font-size: 17px;
+  }
+  .device-title small {
+    font-size: 12px;
+  }
+  .device-badge {
+    padding: 6px 9px;
+  }
+  .device-card {
+    padding: 16px;
+  }
+  .job-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  .device-buttons {
+    flex-direction: column;
+  }
+  .device-buttons > * {
+    flex: none;
+  }
+}
+/* The Device tab makes the floating Prepare, Preview and Device switch wider. On narrow
+   phones its icons go so it clears the Objects button and the view cube. */
+@media (max-width: 420px) {
+  nav button svg {
+    display: none;
+  }
+  nav button {
+    padding-inline: 11px;
+  }
+}
