@@ -74,6 +74,7 @@ import {
   type Part,
   type Project,
 } from './project'
+import { costOf } from './pricing'
 import { printerOf } from './printers'
 import { MachineExportNote, usesCustomGcode } from './MachineExport'
 import {
@@ -387,7 +388,8 @@ function App() {
     replace({
       ...next,
       settings: { ...s, supports: m.id === 'knot' || s.supports },
-      price: p.price,
+      price: costOf(p).price,
+      cost: p.cost ?? next.cost,
       color: p.color,
     })
   }

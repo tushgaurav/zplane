@@ -16,6 +16,7 @@ import {
 import { Dialog, IconButton, Row, Num, Switch } from './controls'
 import { duration, fmt, placement, presets, triangles, type Project, type Part, type XYZ } from './project'
 import { applyPreset } from './Inspector'
+import { totalCost } from './pricing'
 import { slice, type Settings } from './engine'
 import type { Tool } from './scene'
 export const tools: [Tool, string, LucideIcon, string][] = [
@@ -226,7 +227,7 @@ export function Compare({
                     </div>
                   </div>
                   <span>{fmt(r.grams)} g</span>
-                  <span>${((p.price * r.grams) / 1000).toFixed(2)}</span>
+                  <span>{totalCost(p, r)}</span>
                   {(hours || grams) > 0 && !matches[i] ? <X /> : <Check />}
                 </>
               ) : !error && i === results.length ? (

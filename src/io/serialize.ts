@@ -5,13 +5,14 @@ import { samples } from '../models'
 import { activeIndex, maxParts, maxPlates, platesOf } from '../plates'
 import { printerOf } from '../printers'
 import { materials, type Part, type Project, type XYZ } from '../project'
+import { costLimits, regions, type CostSettings } from '../pricing'
 import { prepareMesh } from './mesh'
 import type { ProjectData } from './project'
 import { thumbnailSizes } from './thumbnails'
 
 type StoredPart = Omit<Part, 'geometry'> & { mesh?: string }
 type StoredPlate = { id: string; name?: string; parts: StoredPart[]; actions?: LayerAction[] }
-type Shared = Pick<Project, 'name' | 'settings' | 'color' | 'price' | 'thumbnails'>
+type Shared = Pick<Project, 'name' | 'settings' | 'color' | 'price' | 'cost' | 'thumbnails'>
 // Version 1 holds one plate in `parts`. Version 2 holds two or more in `plates`,
 // so a build that only knows version 1 refuses the file instead of dropping plates.
 type StoredProject = Shared &
@@ -37,8 +38,15 @@ export function pack(project: Project): ProjectData {
       }
       return { ...part, mesh }
     })
-  const { name, settings, color, price, thumbnails } = project
-  const shared = { name, settings, color, price, ...(thumbnails !== undefined && { thumbnails }) }
+  const { name, settings, color, price, cost, thumbnails } = project
+  const shared = {
+    name,
+    settings,
+    color,
+    price,
+    ...(cost && { cost }),
+    ...(thumbnails !== undefined && { thumbnails }),
+  }
   // Layer actions are optional, so a file without any reads the same in older builds.
   const actions = (list?: LayerAction[]) => (list?.length ? { actions: list } : {})
   const state: StoredProject = project.plates
@@ -74,6 +82,18 @@ function finite(n: number) {
   return Number.isFinite(n) && Math.abs(n) <= 1e7
 }
 
+function validCost(c: CostSettings) {
+  const within = (n: number | undefined, { min, max }: { min: number; max: number }) =>
+    n !== undefined && finite(n) && n >= min && n <= max
+  return (
+    !!c &&
+    typeof c === 'object' &&
+    regions.some((r) => r.name === c.region) &&
+    within(c.electricity, costLimits.electricity) &&
+    (c.watts === undefined || within(c.watts, costLimits.watts))
+  )
+}
+
 function triple(v: XYZ) {
   return Array.isArray(v) && v.length === 3 && v.every(finite)
 }
@@ -86,6 +106,7 @@ function checkState(s: StoredProject): StoredPlate[] {
     !/^#[0-9a-f]{6}$/i.test(s.color) ||
     !finite(s.price) ||
     s.price < 0 ||
+    (s.cost !== undefined && !validCost(s.cost)) ||
     (s.thumbnails !== undefined && (typeof s.thumbnails !== 'string' || !validThumbnails(s.thumbnails)))
   ) {
     throw new Error('Invalid project details.')
@@ -172,12 +193,13 @@ export function unpack(data: ProjectData): Project {
     ...(q.actions && { actions: q.actions }),
   }))
   const active = state.version === 2 ? state.active : 0
-  const { name, settings, color, price, thumbnails } = state
+  const { name, settings, color, price, cost, thumbnails } = state
   return {
     name,
     settings,
     color,
     price,
+    ...(cost && { cost: { region: cost.region, electricity: cost.electricity, watts: cost.watts } }),
     ...(thumbnails !== undefined && { thumbnails }),
     parts: plates[active].parts,
     actions: plates[active].actions,

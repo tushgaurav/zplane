@@ -39,6 +39,9 @@ test('unpack rejects invalid machine settings, mesh references and malformed par
     { name: '' },
     { color: 'url(' },
     { price: NaN },
+    { cost: { region: 'Atlantis', electricity: 9 } },
+    { cost: { region: 'India', electricity: -1 } },
+    { cost: { region: 'India', electricity: 9, watts: 0 } },
     { parts: [part, part] },
     { parts: [{ ...part, sample: 'missing' }] },
     { parts: [{ ...part, scale: [0, 1, 1] }] },
@@ -191,4 +194,12 @@ test('an embedded filament survives a project round trip and its absence keeps t
     { ...state.settings, nozzleTemp: 320 },
   ])
     assert.throws(() => unpack({ ...data, state: { ...state, settings } }))
+})
+
+test('cost settings survive a project round trip and stay absent in older projects', async () => {
+  const input = { ...initial(), cost: { region: 'United Kingdom', electricity: 0.3, watts: 140 }, price: 21 }
+  const output = unpack(await loadProject(saveProject(pack(input))))
+  assert.deepEqual([output.cost, output.price], [input.cost, 21])
+  const { cost: _, ...old } = input
+  assert.equal(unpack(await loadProject(saveProject(pack(old)))).cost, undefined)
 })

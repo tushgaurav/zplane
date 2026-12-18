@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "tsx --test src/**/*.test.ts",
+    "test": "tsx --test src/*.test.ts src/**/*.test.ts",
     "postbuild": "node scripts/offline.mjs",
     "test:browser": "npm run build && node tests/browser.mjs",
     "printer:fake": "node scripts/fake-printer.mjs"
