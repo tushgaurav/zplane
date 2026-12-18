@@ -508,6 +508,22 @@ main {
 .status svg {
   width: 15px;
 }
+.dims {
+  position: relative;
+  font-weight: inherit;
+  color: inherit;
+  padding: 3px 6px;
+  margin: 0 -6px;
+  border-radius: 6px;
+  cursor: copy;
+}
+.dims .tip {
+  left: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
 .status .divider {
   height: 13px;
   margin: 0 4px;
@@ -1452,6 +1468,11 @@ dialog::backdrop,
   .object-row:hover {
     background-color: var(--hover);
   }
+  .dims:hover {
+    background-color: var(--hover);
+    color: var(--text);
+  }
+  .dims:hover .tip,
   .icon-btn:hover .tip {
     opacity: 1;
     visibility: visible;

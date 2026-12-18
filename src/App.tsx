@@ -1383,7 +1383,7 @@ function App() {
                 <Box />
                 <strong>{part.name}</strong>
                 <i className="divider" />
-                <span>{size.map((n) => fmt(n)).join(' × ')} mm</span>
+                <Dimensions size={size} copied={() => setToast('Dimensions Copied')} />
               </>
             )
           )}
@@ -1812,3 +1812,23 @@ function App() {
   )
 }
 export default App
+
+function Dimensions({ size, copied }: { size: number[]; copied: () => void }) {
+  const mm = size.map((n) => fmt(n)).join(' × ') + ' mm'
+  const inches = size.map((n) => (n / 25.4).toFixed(2)).join(' × ') + ' in'
+  const cm = size.map((n) => fmt(n / 10, 2)).join(' × ') + ' cm'
+  return (
+    <button
+      className="dims"
+      aria-label={`${mm}, ${inches}, ${cm}. Click to copy.`}
+      onClick={() => navigator.clipboard?.writeText(mm).then(copied, () => {})}
+    >
+      {mm}
+      <span className="tip top" role="tooltip">
+        <span>{inches}</span>
+        <span>{cm}</span>
+        <kbd>Click to Copy</kbd>
+      </span>
+    </button>
+  )
+}
