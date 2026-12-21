@@ -1,0 +1,7 @@
+{
+  "name": "My PLA",
+  "inherits": "Generic PLA @System",
+  "from": "User",
+  "nozzle_temperature": ["215"],
+  "compatible_printers": ["Acme One (0.4 nozzle)"]
+}

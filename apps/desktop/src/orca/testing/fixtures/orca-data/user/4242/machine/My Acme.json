@@ -1,0 +1,6 @@
+{
+  "name": "My Acme",
+  "inherits": "Acme One (0.4 nozzle)",
+  "from": "User",
+  "printable_height": "240"
+}

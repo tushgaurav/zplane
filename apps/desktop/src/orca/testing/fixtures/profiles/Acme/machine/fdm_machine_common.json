@@ -1,0 +1,11 @@
+{
+  "type": "machine",
+  "name": "fdm_machine_common",
+  "from": "system",
+  "instantiation": "false",
+  "printer_technology": "FFF",
+  "gcode_flavor": "marlin",
+  "nozzle_diameter": ["0.4"],
+  "printable_height": "200",
+  "version": "1.0.0.0"
+}
