@@ -101,7 +101,8 @@ export class Jobs<Owner> {
   private readonly entries = new Map<string, Entry<Owner>>()
   private readonly queue: Entry<Owner>[] = []
   private readonly outputs = new Map<string, NonNullable<Entry<Owner>['output']>>()
-  /** Folders of jobs that were dropped while running, deleted once their run ends. */
+  /** Folders still to delete: of jobs dropped while running, which go once their run ends, and
+   * of ones being deleted right now. Quitting deletes what is left here before it returns. */
   private readonly folders = new Set<string>()
   private running = 0
   private readonly concurrency: number
@@ -151,7 +152,13 @@ export class Jobs<Owner> {
     if (entry.state !== 'done') return this.drop(entry)
     this.entries.delete(entry.id)
     if (entry.output) this.outputs.delete(entry.output.token)
-    if (entry.folder) void remove(entry.folder)
+    if (entry.folder) this.forget(entry.folder)
+  }
+
+  /** Stops and deletes every job `owner` started. Its page has gone, by closing, reloading or
+   * crashing, so nobody is left to cancel a slice or to read and release its G-code. */
+  releaseOwner(owner: Owner) {
+    for (const entry of [...this.entries.values()]) if (entry.owner === owner) this.release(entry.id)
   }
 
   /** Stops everything and deletes every job's files before the app quits. Runs to the end
@@ -231,8 +238,10 @@ export class Jobs<Owner> {
   }
 
   private forget(folder: string) {
-    this.folders.delete(folder)
-    void remove(folder)
+    // Deleting takes a moment. The folder stays listed until it is gone, so the app quitting
+    // meanwhile, as it does right after its window closes, still deletes it.
+    this.folders.add(folder)
+    void remove(folder).then(() => this.folders.delete(folder))
   }
 
   private async start(entry: Entry<Owner>): Promise<SliceResult> {

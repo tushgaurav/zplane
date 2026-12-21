@@ -148,7 +148,23 @@ export function registerOrca() {
     return install ? catalogFor(install).choices(value as string[]) : { process: [], filament: [] }
   })
 
-  handle(orcaChannels.slice, (event, job: unknown) => jobs.slice(job, event.sender))
+  // A job belongs to the page that asked for it and ends with it. On a Mac the app stays open
+  // after its window closes, and OrcaSlicer would otherwise slice on for nobody, for hours at
+  // worst, and leave its G-code on disk until the app quits.
+  const watched = new WeakSet<WebContents>()
+  const ownerOf = (contents: WebContents) => {
+    if (!watched.has(contents)) {
+      watched.add(contents)
+      const release = () => jobs.releaseOwner(contents)
+      // did-navigate fires once a new document, a reload included, has replaced the old one.
+      contents.on('did-navigate', release)
+      contents.on('render-process-gone', release)
+      contents.once('destroyed', release)
+    }
+    return contents
+  }
+
+  handle(orcaChannels.slice, (event, job: unknown) => jobs.slice(job, ownerOf(event.sender)))
   receive(orcaChannels.cancel, (_event, id: unknown) => jobs.cancel(id))
   receive(orcaChannels.release, (_event, id: unknown) => jobs.release(id))
 

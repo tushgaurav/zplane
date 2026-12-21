@@ -179,6 +179,15 @@ test('parts off the bed or too large are placement problems, in the user’s wor
   )
 })
 
+test('a skirt that runs off the bed is a placement problem that says so', () => {
+  // The parts themselves fit, so "move the model onto the bed" would be the wrong advice.
+  const failure = outcome(
+    record({ code: 154, log: ['plate 1: found gcode in unprintable area of the printers!'] }),
+  )
+  assert.equal(failure?.code, 'placement')
+  assert.match(failure?.message ?? '', /outside the bed.*skirt.*Move the parts in from the edge/)
+})
+
 test('a model too thin to slice is empty, one with gaps is named', () => {
   assert.equal(
     outcome(

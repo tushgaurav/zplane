@@ -25,6 +25,7 @@ export const exitCodes = {
   spiralMode: -65,
   slicing: -100,
   pathConflicts: -101,
+  unprintableArea: -102,
 } as const
 
 /** OrcaSlicer's return value from the exit status the system reported. */
@@ -397,6 +398,14 @@ export function failureOf(run: RunRecord, context: JobContext): Failure<OrcaFail
       return failure(
         'placement',
         firstError || 'The paths of some parts collide. Move the parts further apart.',
+        run,
+      )
+    // The parts fit, but something printed around them does not: a skirt is not trimmed to the
+    // bed the way a brim is. OrcaSlicer says only "found gcode in unprintable area", in its log.
+    case exitCodes.unprintableArea:
+      return failure(
+        'placement',
+        'Part of the print would land outside the bed. A skirt or supports around a part near the edge can do that. Move the parts in from the edge, or turn the skirt off.',
         run,
       )
   }

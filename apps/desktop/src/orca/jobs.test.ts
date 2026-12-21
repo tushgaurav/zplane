@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -197,6 +197,30 @@ test('release deletes a finished job’s files, and stops one still running', as
   assert.equal(((await running) as { error: { code: string } }).error.code, 'canceled')
   s.jobs.release('b')
   s.jobs.release(42)
+})
+
+test('a page that goes away takes its jobs and their files with it', async () => {
+  const s = await setup({ concurrency: 1 })
+  const done = s.jobs.slice(job('a'), 'page')
+  await s.until(() => s.runs.length === 1)
+  s.runs[0].finish()
+  const result = await done
+  const file = s.jobs.file(path(result))!
+  const running = s.jobs.slice(job('b'), 'page')
+  const waiting = s.jobs.slice(job('c'), 'page')
+  await s.until(() => s.runs.length === 2)
+  // Another page's going changes nothing.
+  s.jobs.releaseOwner('another page')
+  assert.equal(s.jobs.active, 2)
+  assert.ok(s.jobs.file(path(result)))
+  s.jobs.releaseOwner('page')
+  assert.equal(s.jobs.active, 0)
+  assert.ok(s.runs[1].options.signal.aborted, 'OrcaSlicer is stopped')
+  assert.equal(((await running) as { error: { code: string } }).error.code, 'canceled')
+  assert.equal(((await waiting) as { error: { code: string } }).error.code, 'canceled')
+  assert.equal(s.jobs.file(path(result)), undefined)
+  await s.until(() => !existsSync(file))
+  await s.until(() => !readdirSync(s.base).some((n) => n.startsWith('job-')))
 })
 
 test('quitting stops every job and deletes every folder at once', async () => {

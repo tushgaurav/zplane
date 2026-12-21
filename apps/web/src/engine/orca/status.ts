@@ -32,7 +32,12 @@ export function orcaError({ code, message, detail }: Failure<OrcaFailureCode>): 
     case 'settings':
       return new OrcaError(code, `OrcaSlicer cannot use these settings. ${ending(message)}`, detail)
     case 'placement':
-      return new OrcaError(code, 'Move or scale the model to fit the build volume.', detail)
+      // The app says which part and why, such as a skirt that runs off the bed.
+      return new OrcaError(
+        code,
+        message.trim() ? ending(message) : 'Move or scale the model to fit the build volume.',
+        detail,
+      )
     case 'empty':
       return new OrcaError(code, 'No printable layers found. Check the mesh and layer height.', detail)
     default:

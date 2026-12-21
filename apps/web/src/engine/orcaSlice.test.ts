@@ -212,6 +212,12 @@ test('OrcaSlicer’s failures become messages a user can act on', async () => {
     (e) => e,
   )
   assert.equal(placement.message, 'Move or scale the model to fit the build volume.')
+  const skirt = await sliceWithOrca(
+    box(),
+    marlin,
+    failing({ code: 'placement', message: 'Part of the print would land outside the bed' }),
+  ).catch((e) => e)
+  assert.equal(skirt.message, 'Part of the print would land outside the bed.')
   const canceled = await sliceWithOrca(box(), marlin, failing({ code: 'canceled', message: '' })).catch(
     (e) => e,
   )

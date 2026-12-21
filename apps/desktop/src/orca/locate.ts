@@ -34,7 +34,11 @@ export interface Install extends Candidate {
   dataDir?: string
 }
 
-export type Probe = { ok: true; install: Install } | { ok: false; problem: string }
+export type Probe =
+  | { ok: true; install: Install }
+  /** `again` marks a failure of the moment, such as a program that did not start: the same
+   * file may well answer next time. */
+  | { ok: false; problem: string; again?: true }
 
 export interface Environment {
   platform: Platform
@@ -232,12 +236,14 @@ export async function probe(
     return {
       ok: false,
       problem: `${name} can’t be used because ${why}. Reinstall OrcaSlicer, or choose another copy.`,
+      again: true,
     }
   }
   if (result.timedOut) {
     return {
       ok: false,
       problem: `${name} didn’t answer within 15 seconds. Open it once from the Finder or Start menu, then try again.`,
+      again: true,
     }
   }
   const help = readHelp(result.stdout + '\n' + result.stderr)
@@ -316,8 +322,17 @@ export class Locator {
       // What an earlier version of the same file answered is no longer needed.
       const file = fingerprint.slice(0, fingerprint.indexOf('\n') + 1)
       for (const key of this.probes.keys()) if (key.startsWith(file)) this.probes.delete(key)
-      result = probe(candidate, this.options, this.options.run)
-      this.probes.set(fingerprint, result)
+      const asked = probe(candidate, this.options, this.options.run)
+      result = asked
+      this.probes.set(fingerprint, asked)
+      // Only what a program answered is worth remembering. One that did not start or took too
+      // long may do better next time without its file changing: macOS checks a fresh download
+      // on its first launch, and the user is told to open it once and try again.
+      void asked.then((answer) => {
+        if (!answer.ok && answer.again && this.probes.get(fingerprint) === asked) {
+          this.probes.delete(fingerprint)
+        }
+      })
     }
     return result
   }

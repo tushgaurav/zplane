@@ -168,6 +168,40 @@ test('status is cheap to ask for again, and notices an install, an update and a 
   assert.deepEqual(await s.locator.status(), { state: 'missing' })
 })
 
+test('a program that did not answer is asked again, one that answered is not', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'zplane-locate-'))
+  temporary.push(home)
+  const app = join(home, 'Applications', 'OrcaSlicer.app')
+  await mkdir(join(app, 'Contents', 'MacOS'), { recursive: true })
+  await writeFile(join(app, 'Contents', 'MacOS', 'OrcaSlicer'), '#!/bin/sh\n')
+  // macOS checking a fresh download, then a start that fails, then the program as it is.
+  const answers: RunOutput[] = [
+    { code: null, stdout: '', stderr: '', timedOut: true },
+    { code: null, stdout: '', stderr: '', error: Object.assign(new Error('ENOEXEC'), { code: 'ENOEXEC' }) },
+    answer(help('1.8.0')),
+  ]
+  let runs = 0
+  const locator = new Locator({
+    platform: 'darwin',
+    home,
+    env: {},
+    chosen: () => undefined,
+    standard: () => [candidateFor(app, 'darwin')],
+    run: async () => answers[Math.min(runs++, answers.length - 1)],
+  })
+  const problem = async () => ((await locator.status()) as { problem?: string }).problem ?? ''
+  assert.match(await problem(), /didn’t answer within 15 seconds/)
+  assert.match(await problem(), /couldn’t be started/)
+  assert.match(await problem(), /too old/)
+  // The file did not change, and what it answered stands.
+  assert.match(await problem(), /too old/)
+  assert.equal(runs, 3)
+  // The same goes for a path the user picks.
+  const picked = await locator.check(app)
+  assert.ok(!picked.ok && /too old/.test(picked.problem))
+  assert.equal(runs, 3)
+})
+
 test('calls that overlap share one search', async () => {
   const s = await setup()
   await s.install()
