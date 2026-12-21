@@ -1,4 +1,4 @@
-// Node only, for tests: runs the OrcaSlicer installed on this computer the way the desktop app's main
+// Node only, for tests (orcaCli.test.ts, orcaSlice.test.ts): runs the OrcaSlicer installed on this computer the way the desktop app's main
 // process does (the recipe in the research notes), and a stand-in for `desktop.orca` built on it, so the
 // page's whole slice path runs for real without Electron. Never imported by the app.
 //

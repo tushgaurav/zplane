@@ -8,17 +8,19 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { BoxGeometry, BufferGeometry } from 'three'
 import type { OrcaBase, OrcaConfig } from '@zplane/bridge'
-import { parseGcode } from '../../io/gcode'
-import { binaryStl } from '../stl'
-import type { Settings } from '../types'
-import { cleanUp, orcaInstalled, orcaTimeout, runOrca, takeGcode } from './orcaCli'
-import { fillMarkers } from './gcode'
-import { orcaFiles } from './settings'
+import { parseGcode } from '../io/gcode'
+import { binaryStl } from './stl'
+import type { Settings } from './types'
+import { cleanUp, orcaInstalled, orcaTimeout, runOrca, takeGcode } from './orca/orcaCli'
+import { fillMarkers } from './orca/gcode'
+import { orcaFiles } from './orca/settings'
 
 const skip = !orcaInstalled && 'OrcaSlicer is not installed'
 after(cleanUp)
 
-export const k1: OrcaBase = JSON.parse(readFileSync(new URL('./fixtures/k1.json', import.meta.url), 'utf8'))
+export const k1: OrcaBase = JSON.parse(
+  readFileSync(new URL('./orca/fixtures/k1.json', import.meta.url), 'utf8'),
+)
 
 const marlin: Settings = {
   bed: [220, 220, 250],

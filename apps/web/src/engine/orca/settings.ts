@@ -5,7 +5,7 @@
 // sliced matches what is shown. Whatever neither sets keeps OrcaSlicer's default.
 //
 // OrcaSlicer fails quietly on most mistakes in these files, so the format matters (all checked by
-// orca.cli.test.ts against the real program):
+// orcaCli.test.ts against the real program):
 // - Every value is a string, vectors are arrays of strings. A JSON number or boolean is ignored.
 // - An unknown key is ignored, and an enum value it does not know is replaced by another.
 // - Each file needs "type" and "from", and must not have "inherits".

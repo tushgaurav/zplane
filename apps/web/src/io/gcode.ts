@@ -32,7 +32,8 @@ const actionLabels: Record<string, string> = {
   CUSTOM_GCODE: 'G-code',
 }
 
-function roleFor(name: string) {
+/** Zplane's preview role for a slicer's feature name, see `Layer.segments`. */
+export function roleFor(name: string) {
   if (/support/i.test(name)) return 5
   if (/skirt|brim|raft|prime|purge|wipe tower|custom/i.test(name)) return 6
   if (/skin|solid|top|bottom|bridge|ironing|gap/i.test(name)) return 4
@@ -68,6 +69,51 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
   const typed = /^;\s*(?:TYPE|FEATURE)\s*:/im.test(text)
   const at = text.indexOf('filament_diameter')
   const diameter = at < 0 ? 0 : Number(/[=:]\s*([\d.]+)/.exec(text.slice(at, at + 60))?.[1])
+  const source = (slicers.exec(text.slice(0, 15000))?.[1] ?? 'G-code')
+    .replace('_SteamEngine', '')
+    .replace('BambuStudio', 'Bambu Studio')
+    .replace('_', ' ')
+  const reader = gcodeReader({ filename, bed, marked, typed, diameter, source })
+  let pos = 0
+  while (pos < text.length) {
+    const end = text.indexOf('\n', pos)
+    const raw = text.slice(pos, end < 0 ? undefined : end).trim()
+    pos = end < 0 ? text.length : end + 1
+    if (raw) reader.line(raw)
+  }
+  return reader.finish()
+}
+
+export interface ReaderOptions {
+  filename: string
+  bed: Settings['bed']
+  /** The file has layer markers, see `layerMark`. */
+  marked: boolean
+  /** The file tags features with ;TYPE: or ; FEATURE:. */
+  typed: boolean
+  /** Filament diameter in mm. 0 when unknown. */
+  diameter: number
+  /** The slicer that wrote the file. */
+  source: string
+  /** Moves the preview keeps, and the error when there are more. */
+  maxMoves?: number
+  tooMany?: string
+}
+
+/**
+ * Reads G-code one line at a time, so a file can be read while it streams in. `line` takes one trimmed,
+ * non-empty line and `finish` returns the result. The whole-file reader above uses it too.
+ */
+export function gcodeReader({
+  filename,
+  bed,
+  marked,
+  typed,
+  diameter,
+  source,
+  maxMoves = 2000000,
+  tooMany = 'This G-code exceeds the two million move preview limit.',
+}: ReaderOptions) {
   const section = Math.PI * ((diameter > 1 && diameter < 4 ? diameter : 1.75) / 2) ** 2
   const layers: Layer[] = []
   const warnings = new Set<string>()
@@ -119,10 +165,6 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     return roleTime
   }
   let carried = new Float32Array(8)
-  const source = (slicers.exec(text.slice(0, 15000))?.[1] ?? 'G-code')
-    .replace('_SteamEngine', '')
-    .replace('BambuStudio', 'Bambu Studio')
-    .replace('_', ' ')
   function open(plane: number) {
     if (level !== undefined) {
       if (layers.length >= 10000) throw Error('This G-code exceeds the 10,000 layer preview limit.')
@@ -171,7 +213,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     const deposit = extrusion > 0
     if (deposit) total += extrusion
     if (!started) return
-    if (++moves > 2000000) throw Error('This G-code exceeds the two million move preview limit.')
+    if (++moves > maxMoves) throw Error(tooMany)
     if (deposit) {
       const plane = Number(z.toFixed(4))
       const drift = level === undefined ? Infinity : Math.abs(plane - level)
@@ -206,12 +248,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     const bead = width || (extrusion * section) / (length * height) + height * (1 - Math.PI / 4)
     widths.push(bead > 0.05 && bead < 3 ? bead : 0)
   }
-  let pos = 0
-  while (pos < text.length) {
-    const end = text.indexOf('\n', pos)
-    const raw = text.slice(pos, end < 0 ? undefined : end).trim()
-    pos = end < 0 ? text.length : end + 1
-    if (!raw) continue
+  function read(raw: string) {
     if (raw[0] === ';') {
       const match = tag.exec(raw)
       if (match) {
@@ -232,7 +269,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
       } else if (raw.includes('time')) reported = clock(estimate.exec(raw)?.[1] ?? '') || reported
       else if (raw.includes('[g]'))
         grams ||= (weight.exec(raw)?.[1] ?? '').split(',').reduce((sum, n) => sum + (Number(n) || 0), 0)
-      continue
+      return
     }
     if (raw.length > 4096) throw Error('G-code line too long.')
     const command = raw
@@ -242,10 +279,10 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     if (command.startsWith('SET_VELOCITY_LIMIT')) {
       const accel = Number(/ACCEL=([\d.]+)/.exec(command)?.[1])
       if (accel > 0) limits.accelPrint = limits.accelTravel = limits.maxAccelXY = accel
-      continue
+      return
     }
     const m = /^(?:N\d+\s*)?([GM])0*(\d+)(?![\d.])/.exec(command)
-    if (!m) continue
+    if (!m) return
     const id = m[1] + m[2]
     if (id === 'M201' || id === 'M203' || id === 'M204' || id === 'M205') {
       const value = (letter: string) =>
@@ -265,21 +302,21 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
         set('accelRetract', value('R'))
       }
       if (id === 'M205') set('jerkXY', value('X'))
-      continue
+      return
     }
     // Klipper and RepRapFirmware keep M83 across G90. Slicers targeting Marlin
     // repeat it, so an explicit extruder mode always wins.
     if (id === 'M82' || id === 'M83') {
       relativeE = id === 'M83'
-      continue
+      return
     }
     if (id === 'G90' || id === 'G91') {
       relative = id === 'G91'
-      continue
+      return
     }
     if (id === 'G20') throw Error('Inch-mode G-code is not supported. Use millimeters.')
     if (id === 'G18' || id === 'G19') throw Error('Only XY arcs are supported in this preview.')
-    if (!['G0', 'G1', 'G2', 'G3', 'G92'].includes(id)) continue
+    if (!['G0', 'G1', 'G2', 'G3', 'G92'].includes(id)) return
     const args: Record<string, number> = {}
     for (const [, letter, value] of command.matchAll(/([XYZEFIJR])\s*([+-]?(?:\d+\.?\d*|\.\d+))/g)) {
       args[letter] = Number(value)
@@ -290,7 +327,7 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
       y = args.Y ?? y
       z = args.Z ?? z
       e = args.E ?? e
-      continue
+      return
     }
     const next = (axis: string, now: number, rel: boolean) =>
       args[axis] === undefined ? now : args[axis] + (rel ? now : 0)
@@ -338,30 +375,67 @@ function parse(text: string, filename: string, bed: Settings['bed'], marked: boo
     y = ny
     e = ne
   }
-  for (let i = 0; i < travel.length; i += 5) {
-    segments.push(travel[i], travel[i + 1], travel[i + 2], travel[i + 3], 0)
-    widths.push(0)
-    speeds.push(travel[i + 4])
-    flows.push(0)
+  function finish(): GcodeView {
+    for (let i = 0; i < travel.length; i += 5) {
+      segments.push(travel[i], travel[i + 1], travel[i + 2], travel[i + 3], 0)
+      widths.push(0)
+      speeds.push(travel[i + 4])
+      flows.push(0)
+    }
+    if (level !== undefined) layers.push(close())
+    if (!layers.length) throw Error('No extrusion paths found. Choose a plain-text FDM G-code file.')
+    if (minX < 0 || minY < 0 || maxX > bed[0] || maxY > bed[1]) outside = true
+    const timed = reported > 0 && Number.isFinite(reported)
+    return {
+      filename,
+      source,
+      bounds: [minX, minY, maxX, maxY],
+      moves,
+      timed,
+      outside,
+      rise: high - low,
+      gcode: '',
+      grams,
+      meters: total / 1000,
+      seconds: timed ? reported : Math.round(layers.reduce((sum, l) => sum + l.seconds!, 0)),
+      layers,
+      warnings: [...warnings],
+      ...(actions.length && { actions: actions.filter((a) => a.layer <= layers.length) }),
+    }
   }
-  if (level !== undefined) layers.push(close())
-  if (!layers.length) throw Error('No extrusion paths found. Choose a plain-text FDM G-code file.')
-  if (minX < 0 || minY < 0 || maxX > bed[0] || maxY > bed[1]) outside = true
-  const timed = reported > 0 && Number.isFinite(reported)
-  return {
-    filename,
-    source,
-    bounds: [minX, minY, maxX, maxY],
-    moves,
-    timed,
-    outside,
-    rise: high - low,
-    gcode: '',
-    grams,
-    meters: total / 1000,
-    seconds: timed ? reported : Math.round(layers.reduce((sum, l) => sum + l.seconds!, 0)),
-    layers,
-    warnings: [...warnings],
-    ...(actions.length && { actions: actions.filter((a) => a.layer <= layers.length) }),
+  return { line: read, finish }
+}
+
+/**
+ * Reads G-code as it arrives, without holding the whole text: lines are read as each chunk is decoded.
+ * `onBytes` is told how many bytes have been read so far.
+ */
+export async function readGcodeStream(
+  body: ReadableStream<Uint8Array>,
+  options: ReaderOptions,
+  onBytes?: (bytes: number) => void,
+) {
+  const reader = gcodeReader(options)
+  const decoder = new TextDecoder()
+  const chunks = body.getReader()
+  let rest = '',
+    bytes = 0
+  for (;;) {
+    const { done, value } = await chunks.read()
+    if (done) break
+    bytes += value.byteLength
+    const text = rest + decoder.decode(value, { stream: true })
+    let pos = 0
+    for (let end = text.indexOf('\n'); end >= 0; end = text.indexOf('\n', pos)) {
+      const raw = text.slice(pos, end).trim()
+      if (raw) reader.line(raw)
+      pos = end + 1
+    }
+    rest = text.slice(pos)
+    if (rest.length > 65536) throw Error('G-code line too long.')
+    onBytes?.(bytes)
   }
+  const last = (rest + decoder.decode()).trim()
+  if (last) reader.line(last)
+  return reader.finish()
 }
