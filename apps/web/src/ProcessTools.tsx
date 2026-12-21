@@ -37,6 +37,8 @@ import {
 } from './engine/processSettings'
 import type { Settings } from './engine'
 import { unsupported } from './engine/engines'
+import type { OrcaPreset } from '@zplane/bridge'
+import { desktop } from './desktop'
 import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
 import type { OrcaLibrary } from './engine/orcaLibrary'
 import './process.css'
@@ -48,6 +50,7 @@ type Props = { settings: Settings; update: (s: Settings) => void }
 const orcaModule = () => import('./OrcaImport')
 const OrcaBrowser = lazy(() => orcaModule().then((m) => ({ default: m.OrcaBrowser })))
 const OrcaReport = lazy(() => orcaModule().then((m) => ({ default: m.OrcaReport })))
+const InstalledPresets = lazy(() => orcaModule().then((m) => ({ default: m.InstalledPresets })))
 
 export function ProcessTools({ settings, update }: Props) {
   const [open, setOpen] = useState<'presets' | 'expert'>()
@@ -410,6 +413,8 @@ function PresetLibrary({ settings: s, update }: Props) {
     index: number
     report: OrcaImport
     parents?: OrcaLibrary
+    /** The name of the preset in the installed OrcaSlicer, when it came from there. */
+    installed?: string
   }>()
   const file = useRef<HTMLInputElement>(null)
   const orcaFile = useRef<HTMLInputElement>(null)
@@ -459,11 +464,17 @@ function PresetLibrary({ settings: s, update }: Props) {
   }
 
   // OrcaSlicer presets are reviewed before they are saved, and saved before they can be applied.
-  async function review(sources: OrcaSource[], index: number, parents?: OrcaLibrary) {
+  async function review(sources: OrcaSource[], index: number, parents?: OrcaLibrary, installed?: string) {
     const map = (await orcaModule()).mapOrcaProcess
     const report = map(sources[index], s, parents, sources)
-    setOrca({ sources, index, report, parents })
-    setIncoming(report.preset)
+    setOrca({ sources, index, report, parents, installed })
+    // A preset of the installed OrcaSlicer stays the base of the slice, so the settings Zplane has no
+    // equivalent for are sliced as that preset has them.
+    setIncoming(
+      installed
+        ? { ...report.preset, settings: { ...report.preset.settings, orcaProcess: installed } }
+        : report.preset,
+    )
     setName(report.name)
     setError('')
     setMode('orca')
@@ -491,6 +502,15 @@ function PresetLibrary({ settings: s, update }: Props) {
       const values = parents.settingsFor(preset)
       if (!values) throw new Error('This preset is not in the library.')
       await review([{ name: preset, values, nozzles: parents.nozzlesFor(preset) }], 0, parents)
+    } catch (e) {
+      failed(e)
+    }
+  }
+
+  async function chooseInstalled(preset: OrcaPreset) {
+    try {
+      const values = new Map<string, unknown>(Object.entries(preset.config))
+      await review([{ name: preset.name, values, nozzles: [s.nozzle] }], 0, undefined, preset.name)
     } catch (e) {
       failed(e)
     }
@@ -608,6 +628,8 @@ function PresetLibrary({ settings: s, update }: Props) {
       </div>
       {mode === 'browse' && (
         <Suspense fallback={<p className="orca-empty">Loading the OrcaSlicer process library…</p>}>
+          {desktop && <InstalledPresets settings={s} choose={(p) => void chooseInstalled(p)} />}
+          {desktop && <h3 className="orca-heading">Process Library</h3>}
           <OrcaBrowser settings={s} choose={(p) => void chooseOrca(p)} />
         </Suspense>
       )}
@@ -699,7 +721,8 @@ function PresetLibrary({ settings: s, update }: Props) {
             report={orca.report}
             sources={orca.sources}
             index={orca.index}
-            pick={(i) => void review(orca.sources, i, orca.parents).catch(failed)}
+            pick={(i) => void review(orca.sources, i, orca.parents, orca.installed).catch(failed)}
+            installed={!!orca.installed}
           />
         </Suspense>
       )}

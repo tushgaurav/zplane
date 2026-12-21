@@ -18,6 +18,8 @@ const optional = [
   'ironing',
   'spiral',
   'expert',
+  // Desktop app: the OrcaSlicer preset that supplies what Zplane has no setting for.
+  'orcaProcess',
 ] as const
 const keys = [...required, ...optional]
 type Process = Pick<Settings, (typeof keys)[number]>

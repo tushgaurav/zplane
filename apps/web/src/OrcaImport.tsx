@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, ChevronRight, Library, Search } from 'lucide-react'
+import { ArrowRight, ChevronRight, Library, Search, UserRound } from 'lucide-react'
+import type { OrcaChoices, OrcaPreset } from '@zplane/bridge'
 import { Select } from './controls'
+import { desktop } from './desktop'
+import { baseRequest } from './engine/orca/names'
 import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
 import { orcaLibrary, type OrcaLibrary } from './engine/orcaLibrary'
 import type { Settings } from './engine'
@@ -13,11 +16,15 @@ export function OrcaReport({
   sources,
   index,
   pick,
+  installed = false,
 }: {
   report: OrcaImport
   sources: OrcaSource[]
   index: number
   pick: (i: number) => void
+  /** The preset comes from the OrcaSlicer the desktop app slices with, which then applies the
+   * settings Zplane has no equivalent for. */
+  installed?: boolean
 }) {
   const inherited = r.inherited.reduce((n, g) => n + g.keys.length, 0)
   const approximated = r.changed.filter((c) => c.note)
@@ -112,13 +119,15 @@ export function OrcaReport({
       {(r.ignored.length > 0 || inherited > 0) && (
         <details open={r.ignored.length > 0}>
           <summary>
-            Not available in Zplane{' '}
+            {installed ? 'Kept as OrcaSlicer has them' : 'Not available in Zplane'}{' '}
             <span className="expert-count">
               {r.ignored.reduce((n, g) => n + g.keys.length, 0) + inherited}
             </span>
           </summary>
           <p className="orca-empty">
-            These settings have no Zplane equivalent and are ignored. The kernel’s defaults apply instead.
+            {installed
+              ? 'Zplane has no setting for these. OrcaSlicer slices with the preset’s own values for them.'
+              : 'These settings have no Zplane equivalent and are ignored. The kernel’s defaults apply instead.'}
           </p>
           {r.ignored.map((g) => (
             <p key={g.group} className="orca-group">
@@ -156,6 +165,85 @@ export function OrcaReport({
           {approximated.length === 1 ? 'One setting is' : approximated.length + ' settings are'} approximated.
           Compare a test print before relying on this preset.
         </p>
+      )}
+    </div>
+  )
+}
+
+/** The process presets of the OrcaSlicer installed on this computer that go with the project's printer,
+ * the user's own first. Only the desktop app has them. */
+export function InstalledPresets({
+  settings: s,
+  choose,
+}: {
+  settings: Settings
+  choose: (preset: OrcaPreset) => void
+}) {
+  const [choices, setChoices] = useState<OrcaChoices>()
+  const [error, setError] = useState('')
+  const [opening, setOpening] = useState('')
+  const machine = useMemo(() => baseRequest(s).machine, [s.printer, s.nozzle, s.machine])
+  useEffect(() => {
+    let current = true
+    setChoices(undefined)
+    desktop?.orca.choices(machine).then(
+      (found) => current && setChoices(found),
+      () => current && setError('The presets of the installed OrcaSlicer could not be read.'),
+    )
+    return () => {
+      current = false
+    }
+  }, [machine])
+  if (!desktop) return null
+  async function open(name: string, layerHeight: number) {
+    setOpening(name)
+    setError('')
+    try {
+      const base = await desktop!.orca.resolveBase({ machine, layerHeight, process: name, filament: [] })
+      if (base.process?.name !== name) throw new Error(base.problem ?? 'This preset could not be read.')
+      choose(base.process)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'This preset could not be read.')
+    } finally {
+      setOpening('')
+    }
+  }
+  return (
+    <div className="orca-installed">
+      <h3>OrcaSlicer on This Computer</h3>
+      {error ? (
+        <p className="process-error" role="alert">
+          {error}
+        </p>
+      ) : !choices ? (
+        <p className="orca-empty">Reading the presets of the installed OrcaSlicer…</p>
+      ) : choices.problem ? (
+        <p className="orca-empty">{choices.problem}</p>
+      ) : !choices.machine ? (
+        <p className="orca-empty">The installed OrcaSlicer has no profile for this printer.</p>
+      ) : !choices.process.length ? (
+        <p className="orca-empty">The installed OrcaSlicer has no process presets for this printer.</p>
+      ) : (
+        <div className="process-list orca-list" role="list" aria-label="Installed OrcaSlicer process presets">
+          {choices.process.map((p) => (
+            <button
+              key={p.source + p.name}
+              role="listitem"
+              disabled={!!opening}
+              aria-busy={opening === p.name}
+              onClick={() => void open(p.name, p.layerHeight)}
+            >
+              {p.source === 'user' ? <UserRound /> : <Library />}
+              <span>
+                <strong title={p.name}>{p.name}</strong>
+                <small>
+                  {p.source === 'user' ? 'Your preset' : choices.machine?.name} · {p.layerHeight} mm layers
+                </small>
+              </span>
+              <ChevronRight />
+            </button>
+          ))}
+        </div>
       )}
     </div>
   )
