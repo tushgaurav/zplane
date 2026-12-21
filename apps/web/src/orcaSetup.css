@@ -25,28 +25,3 @@
 .orca-footer > * {
   flex: 1;
 }
-
-/* Above the Slice button while the desktop app has no OrcaSlicer to slice with. */
-.orca-needed {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--warning) 9%, transparent);
-  color: var(--warning);
-  font-size: 13px;
-  text-align: left;
-}
-.orca-needed svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-}
-.orca-needed span {
-  margin-left: auto;
-  font-weight: 600;
-}

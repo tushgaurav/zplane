@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { desktop } from './desktop'
 import { ChevronDown, Image, Palette, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { IconButton, Row, Switch } from './controls'
 import { duration, fmt } from './project'
@@ -265,11 +266,13 @@ function FeatureBreakdown({
             (Math.abs(difference) >= 60
               ? ` The file’s own estimate is ${duration(result.seconds)} and may include heating or a different model.`
               : '')
-          : `Times come from Zplane’s motion model of the G-code, ${
-              result.modelSeconds
-                ? `scaled ${result.seconds < result.modelSeconds ? 'down' : 'up'} ${fmt(Math.abs(result.seconds / result.modelSeconds - 1) * 100, 1)}% `
-                : ''
-            }to match the slicer’s estimate. Heating and homing are not included.`}
+          : desktop && !result.modelSeconds
+            ? 'Times are OrcaSlicer’s own estimates for each layer and kind of line.'
+            : `Times come from Zplane’s motion model of the G-code, ${
+                result.modelSeconds
+                  ? `scaled ${result.seconds < result.modelSeconds ? 'down' : 'up'} ${fmt(Math.abs(result.seconds / result.modelSeconds - 1) * 100, 1)}% `
+                  : ''
+              }to match the slicer’s estimate. Heating and homing are not included.`}
       </p>
     </div>
   )

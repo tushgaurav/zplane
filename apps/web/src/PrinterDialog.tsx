@@ -18,7 +18,32 @@ import {
 import type { MachineSettings, Settings } from './engine/types'
 import type { XYZ } from './project'
 import './machine.css'
-import { fromHere, here, storageHelp } from './place'
+import { fromHere, here, saveHere, storageHelp } from './place'
+import { desktop } from './desktop'
+import { resolveBase } from './engine/orca/base'
+import { baseRequest } from './engine/orca/names'
+
+/** In the desktop app, the OrcaSlicer printer profile a slice with these settings builds on:
+ * its name, '' when OrcaSlicer has none for this printer, undefined until that is known. */
+function useOrcaProfile(s: Settings, wanted: boolean) {
+  const [profile, setProfile] = useState<string>()
+  const request = JSON.stringify(baseRequest(s).machine)
+  useEffect(() => {
+    setProfile(undefined)
+    if (!desktop || !wanted) return
+    let gone = false
+    resolveBase(desktop.orca, s).then(
+      (base) => gone || setProfile(base.machine?.name ?? ''),
+      () => gone || setProfile(''),
+    )
+    return () => {
+      gone = true
+    }
+    // The request says everything about `s` that decides the profile.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, wanted])
+  return profile
+}
 
 type Choice = {
   key: string
@@ -107,6 +132,10 @@ export function PrinterDialog({
   if (nozzle !== s.nozzle) for (const key of nozzleBound) delete expert[key]
   const clamped = s.nozzleTemp > selected.maxNozzle || s.bedTemp > selected.maxBed
   const custom = choice.machine?.start !== undefined || choice.machine?.end !== undefined
+  const profile = useOrcaProfile(
+    { ...s, printer: selected.name, nozzle, bed, machine: cleanMachine(choice.machine) },
+    selected.output !== '3mf',
+  )
   const browserCopy = saved(selected.name)
   const differs =
     choice.source === 'built-in' && browserCopy && !sameMachine(browserCopy.machine, choice.machine)
@@ -324,7 +353,7 @@ export function PrinterDialog({
       </Row>
       {selected.output !== '3mf' && (
         <Row label="Start and end G-code">
-          <strong>{custom ? 'Custom' : 'Default'}</strong>
+          <strong>{custom ? 'Custom' : profile ? 'From OrcaSlicer' : 'Default'}</strong>
         </Row>
       )}
       {selected.user && (
@@ -400,7 +429,7 @@ export function PrinterDialog({
                 save({ ...pending.entry, machine: cleanMachine(pending.entry.machine)! }, undefined, true)
               }
             >
-              {saved(selected.name) ? 'Replace Saved Printer' : 'Save to This Browser'}
+              {saved(selected.name) ? 'Replace Saved Printer' : saveHere}
             </button>
           </p>
           <ConversionNotes conversion={pending} />
@@ -425,7 +454,7 @@ export function PrinterDialog({
               )
             }
           >
-            {saved(selected.name) ? 'Replace Saved Printer' : 'Save to This Browser'}
+            {saved(selected.name) ? 'Replace Saved Printer' : saveHere}
           </button>
         </p>
       )}
@@ -456,11 +485,17 @@ export function PrinterDialog({
           <p className="printer-note">
             {selected.output === '3mf'
               ? 'Preview layers here. Export the model as 3MF and slice it in Bambu Studio to print. Print settings stay in Zplane.'
-              : selected.user
-                ? `${selected.output === 'klipper' ? 'Klipper' : 'Marlin'} G-code for a single extruder with 1.75 mm filament. Check your start G-code and machine limits before printing.`
-                : selected.output === 'klipper'
-                  ? 'For a stock K1 with Klipper. Check that your printer supports the START_PRINT and END_PRINT macros.'
-                  : 'Generic Marlin G-code for a single extruder with 1.75 mm filament. Check your machine limits and start sequence before printing.'}
+              : desktop
+                ? profile === undefined
+                  ? 'Looking for this printer in OrcaSlicer…'
+                  : profile
+                    ? `Slices with OrcaSlicer’s “${profile}” profile${custom ? ' and the start and end G-code set here' : ', its start and end G-code included'}. Check the start sequence and machine limits before printing.`
+                    : `OrcaSlicer has no profile for this printer, so ${custom ? 'the start and end G-code set here is' : `Zplane’s own ${selected.output === 'klipper' ? 'Klipper' : 'Marlin'} start and end G-code is`} used. Check the start sequence and machine limits before printing.`
+                : selected.user
+                  ? `${selected.output === 'klipper' ? 'Klipper' : 'Marlin'} G-code for a single extruder with 1.75 mm filament. Check your start G-code and machine limits before printing.`
+                  : selected.output === 'klipper'
+                    ? 'For a stock K1 with Klipper. Check that your printer supports the START_PRINT and END_PRINT macros.'
+                    : 'Generic Marlin G-code for a single extruder with 1.75 mm filament. Check your machine limits and start sequence before printing.'}
           </p>
           {clamped && (
             <p className="caution">

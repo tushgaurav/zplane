@@ -210,7 +210,7 @@ export function Library({
                       })}
                     </small>
                     <IconButton
-                      label={'Download ' + entry.name}
+                      label={desktop ? `Save ${entry.name}…` : 'Download ' + entry.name}
                       icon={Download}
                       disabled={busy}
                       onClick={() =>

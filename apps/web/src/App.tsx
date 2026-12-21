@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Clock3 as ClockIcon,
   Archive,
@@ -138,13 +138,16 @@ import { DevicePage, type DeviceFocus, type PlateJob } from './DevicePage'
 import { SendToPrinter } from './SendToPrinter'
 import { desktop } from './desktop'
 import { isOrcaMissing, useOrca } from './engine/orca/status'
-import { OrcaSetup } from './OrcaSetup'
 import { pathOf, pickFiles, saveFile, type OpenKind } from './native/files'
 import { useDocument } from './native/document'
 import { useNativeMenu } from './native/menu'
 import { useNotices } from './native/notices'
 import { Toast } from './native/Toast'
 import { useOpenedFiles, useWindowFrame } from './native/window'
+
+// Only the desktop app shows these, so the website does not load them.
+const OrcaSetup = lazy(() => import('./OrcaSetup').then((m) => ({ default: m.OrcaSetup })))
+const Notices = lazy(() => import('./Notices').then((m) => ({ default: m.Notices })))
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -814,7 +817,7 @@ function App() {
         .then(() => {
           if (lastProject.current === p) setSaved('Saved Locally')
         })
-        .catch(() => setSaved('Save failed · download project'))
+        .catch(() => setSaved(desktop ? 'Save failed · save project' : 'Save failed · download project'))
     }
     const timer = setTimeout(saveNow, 350)
     const onHide = () => {
@@ -1597,7 +1600,16 @@ function App() {
           />
         )}
       </main>
-      {dialog === 'OrcaSlicer' && <OrcaSetup close={close} />}
+      {dialog === 'OrcaSlicer' && (
+        <Suspense>
+          <OrcaSetup close={close} />
+        </Suspense>
+      )}
+      {dialog === 'Third-Party Notices' && (
+        <Suspense>
+          <Notices close={close} />
+        </Suspense>
+      )}
       {dialog === 'Calibration' && (
         <Calibration
           project={p}
@@ -1789,18 +1801,33 @@ function App() {
               ? 'Files and slices stay on this computer. The last project reopens when you start Zplane. Save a .zplane file to keep a copy.'
               : 'Files and slices stay on this device. The last project is saved in this browser. Save a .zplane file for a portable backup.'}
           </p>
-          {import.meta.env.PROD && (
-            <p>
-              Uses{' '}
-              <a href="https://github.com/kimgh06/Three_Slicer" target="_blank" rel="noreferrer">
-                three-slicer
-              </a>{' '}
-              ·{' '}
-              <a href="/notices.txt" target="_blank" rel="noreferrer">
-                Third-party notices
-              </a>
-            </p>
-          )}
+          {import.meta.env.PROD &&
+            (desktop ? (
+              // The app has no browser tab to show the notices in, so they open in a dialog.
+              <p>
+                Slices with the OrcaSlicer on this computer ·{' '}
+                <a
+                  href="/notices.txt"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    modal('Third-Party Notices')
+                  }}
+                >
+                  Third-party notices
+                </a>
+              </p>
+            ) : (
+              <p>
+                Uses{' '}
+                <a href="https://github.com/kimgh06/Three_Slicer" target="_blank" rel="noreferrer">
+                  three-slicer
+                </a>{' '}
+                ·{' '}
+                <a href="/notices.txt" target="_blank" rel="noreferrer">
+                  Third-party notices
+                </a>
+              </p>
+            ))}
           <button className="secondary full" onClick={() => modal('Sample Library')}>
             <Shapes />
             Sample Library
@@ -1835,7 +1862,7 @@ function App() {
             Zplane.
           </p>
           <button className="primary" onClick={() => save('3mf')}>
-            <Download /> Download 3MF
+            <Download /> {desktop ? 'Save 3MF…' : 'Download 3MF'}
           </button>
         </Dialog>
       )}

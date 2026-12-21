@@ -47,7 +47,11 @@ const files = readdirSync('dist', { recursive: true, withFileTypes: true })
   .filter((path) => !path.startsWith('/og/'))
   .sort()
 // The 2.4 MB OrcaSlicer filament table is cached the first time the filament library opens.
-const lazy = files.filter((path) => /^\/assets\/filaments-[\w-]+\.js$/.test(path))
+// The other files are the desktop app's own screens and its slicing with OrcaSlicer, which a
+// browser never loads.
+const lazy = files.filter((path) =>
+  /^\/assets\/(filaments|run|OrcaSetup|Notices)-[\w-]+\.(js|css)$/.test(path),
+)
 const source = readFileSync('scripts/worker.js', 'utf8')
 const hash = createHash('sha256').update(source)
 for (const path of files) hash.update(path).update(readFileSync('dist' + path))
