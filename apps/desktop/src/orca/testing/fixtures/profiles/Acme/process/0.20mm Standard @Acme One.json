@@ -1,0 +1,12 @@
+{
+  "type": "process",
+  "name": "0.20mm Standard @Acme One",
+  "inherits": "fdm_process_common",
+  "include": ["acme_speeds"],
+  "from": "system",
+  "setting_id": "AP02",
+  "instantiation": "true",
+  "wall_loops": "3",
+  "compatible_printers": ["Acme One (0.4 nozzle)"],
+  "renamed_from": "0.20mm Normal @Acme One"
+}

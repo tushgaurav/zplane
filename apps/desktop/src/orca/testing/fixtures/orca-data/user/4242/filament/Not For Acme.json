@@ -1,0 +1,6 @@
+{
+  "name": "Not For Acme",
+  "inherits": "Generic ABS @System",
+  "from": "User",
+  "compatible_printers_condition": "printer_notes=~/.*PRINTER_VENDOR_OTHER.*/"
+}

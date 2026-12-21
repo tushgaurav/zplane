@@ -97,6 +97,9 @@ export interface OrcaBase {
   machine?: OrcaPreset
   process?: OrcaPreset
   filament?: OrcaPreset
+  /** Set when a preset may be missing because OrcaSlicer's preset files could not be read,
+   * for example after an OrcaSlicer update changed their format. In plain words. */
+  problem?: string
 }
 
 /** A preset the installed OrcaSlicer offers, by name. */
@@ -113,6 +116,8 @@ export interface OrcaChoices {
   process: (OrcaChoice & { layerHeight: number })[]
   /** Filament presets made for that machine: the user's own first, then the vendor's by name. */
   filament: OrcaChoice[]
+  /** Set when the lists may be incomplete because OrcaSlicer's preset files could not be read. In plain words. */
+  problem?: string
 }
 
 export interface OrcaProgress {

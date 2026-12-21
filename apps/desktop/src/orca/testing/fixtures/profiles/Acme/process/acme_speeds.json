@@ -1,0 +1,8 @@
+{
+  "type": "process",
+  "name": "acme_speeds",
+  "from": "system",
+  "instantiation": "false",
+  "outer_wall_speed": ["120"],
+  "wall_loops": "5"
+}

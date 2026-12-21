@@ -1,0 +1,10 @@
+{
+  "type": "filament",
+  "name": "Acme PLA @Acme One",
+  "inherits": "Generic PLA @System",
+  "from": "system",
+  "filament_id": "ACPLA",
+  "instantiation": "true",
+  "nozzle_temperature": ["205"],
+  "compatible_printers": ["Acme One (0.4 nozzle)"]
+}

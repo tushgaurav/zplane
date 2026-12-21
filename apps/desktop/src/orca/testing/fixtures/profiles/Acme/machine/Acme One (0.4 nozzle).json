@@ -1,0 +1,16 @@
+{
+  "type": "machine",
+  "name": "Acme One (0.4 nozzle)",
+  "inherits": "fdm_machine_common",
+  "from": "system",
+  "setting_id": "AM01",
+  "instantiation": "true",
+  "printer_model": "Acme One",
+  "printer_variant": "0.4",
+  "printable_area": ["0x0", "235x0", "235x235", "0x235"],
+  "printable_height": "250",
+  "gcode_flavor": "klipper",
+  "printer_notes": "PRINTER_VENDOR_ACME",
+  "default_print_profile": "0.20mm Standard @Acme One",
+  "default_filament_profile": ["Acme PLA @Acme One"]
+}

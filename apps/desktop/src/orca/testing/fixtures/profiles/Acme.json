@@ -1,0 +1,78 @@
+{
+  "name": "Acme",
+  "version": "01.00.00.02",
+  "force_update": "0",
+  "description": "A made-up vendor for tests",
+  "machine_model_list": [
+    {
+      "name": "Acme One",
+      "sub_path": "machine/Acme One.json"
+    }
+  ],
+  "process_list": [
+    {
+      "name": "fdm_process_common",
+      "sub_path": "process/fdm_process_common.json"
+    },
+    {
+      "name": "acme_speeds",
+      "sub_path": "process/acme_speeds.json"
+    },
+    {
+      "name": "0.12mm Fine @Acme One",
+      "sub_path": "process/0.12mm Fine @Acme One.json"
+    },
+    {
+      "name": "0.20mm Standard @Acme One",
+      "sub_path": "process/0.20mm Standard @Acme One.json"
+    },
+    {
+      "name": "0.20mm Draft @Acme One",
+      "sub_path": "process/0.20mm Draft @Acme One.json"
+    },
+    {
+      "name": "0.28mm Other Printer",
+      "sub_path": "process/0.28mm Other Printer.json"
+    },
+    {
+      "name": "0.16mm Acme Nozzle Condition",
+      "sub_path": "process/0.16mm Acme Nozzle Condition.json"
+    },
+    {
+      "name": "Escape",
+      "sub_path": "../outside.json"
+    }
+  ],
+  "filament_list": [
+    {
+      "name": "Acme PLA @Acme One",
+      "sub_path": "filament/Acme PLA @Acme One.json"
+    },
+    {
+      "name": "Generic PLA @Acme One",
+      "sub_path": "filament/Generic PLA @Acme One.json"
+    },
+    {
+      "name": "Damaged",
+      "sub_path": "filament/Damaged.txt"
+    },
+    {
+      "name": "Missing",
+      "sub_path": "filament/Missing.json"
+    }
+  ],
+  "machine_list": [
+    {
+      "name": "fdm_machine_common",
+      "sub_path": "machine/fdm_machine_common.json"
+    },
+    {
+      "name": "Acme One (0.4 nozzle)",
+      "sub_path": "machine/Acme One (0.4 nozzle).json"
+    },
+    {
+      "name": "Acme Unlisted (0.4 nozzle)",
+      "sub_path": "machine/Acme Unlisted (0.4 nozzle).json"
+    }
+  ]
+}
