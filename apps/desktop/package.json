@@ -1,0 +1,30 @@
+{
+  "name": "@zplane/desktop",
+  "productName": "Zplane",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Zplane as a desktop app. Slices with the OrcaSlicer installed on this computer.",
+  "homepage": "https://zplane.nodebench.com",
+  "author": "Tushar Gaurav",
+  "type": "module",
+  "main": "dist-electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w @zplane/web && node scripts/build.mjs",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test:e2e": "npm run build && node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@zplane/bridge": "*",
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

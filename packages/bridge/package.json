@@ -1,0 +1,11 @@
+{
+  "name": "@zplane/bridge",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The contract between the Zplane page and the desktop app's main process.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts"
+}

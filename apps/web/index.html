@@ -34,6 +34,8 @@
       content="Zplane logo framed by purple and blue contour lines. 3D printing starts in your browser."
     />
     <script>
+      // The desktop app draws its window buttons over the top bar. Tell the stylesheet before first paint.
+      if (window.zplane) document.documentElement.dataset.desktop = window.zplane.app.platform
       // Paint the saved workspace background while the application bundle loads.
       try {
         const saved = localStorage.getItem('zplane.theme')

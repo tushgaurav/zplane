@@ -162,6 +162,17 @@ header,
   gap: 8px;
   user-select: none;
 }
+/* In the desktop app the top bar is the window's title bar: drag it to move the window. */
+:root[data-desktop] .navbar {
+  -webkit-app-region: drag;
+}
+:root[data-desktop] .navbar :is(button, a, input, select, [role='tab'], [data-menu], .floating) {
+  -webkit-app-region: no-drag;
+}
+/* Room for the close, minimize and zoom buttons macOS draws at the top left. */
+:root[data-desktop='darwin'] .navbar {
+  padding-left: 92px;
+}
 .brand::before {
   content: '';
   background: var(--action);
