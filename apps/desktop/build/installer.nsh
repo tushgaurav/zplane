@@ -23,6 +23,8 @@
   !insertmacro zplaneOpenWith "3mf" "Zplane.3mf" "3MF Model"
   !insertmacro zplaneOpenWith "obj" "Zplane.obj" "OBJ Model"
   !insertmacro zplaneOpenWith "gcode" "Zplane.gcode" "G-code"
+  !insertmacro zplaneOpenWith "gco" "Zplane.gcode" "G-code"
+  !insertmacro zplaneOpenWith "g" "Zplane.gcode" "G-code"
   ; Tells Explorer the associations changed so the menu is right without signing out.
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend
@@ -31,5 +33,8 @@
   !insertmacro zplaneRemoveOpenWith "stl" "Zplane.stl"
   !insertmacro zplaneRemoveOpenWith "3mf" "Zplane.3mf"
   !insertmacro zplaneRemoveOpenWith "obj" "Zplane.obj"
+  ; The three G-code extensions share one ProgID. Its key goes with the last of them.
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.gco\OpenWithProgids" "Zplane.gcode"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.g\OpenWithProgids" "Zplane.gcode"
   !insertmacro zplaneRemoveOpenWith "gcode" "Zplane.gcode"
 !macroend
