@@ -3,42 +3,25 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "test": "tsx --test src/*.test.ts src/**/*.test.ts",
-    "postbuild": "node scripts/offline.mjs",
-    "test:browser": "npm run build && node tests/browser.mjs",
-    "printer:fake": "node scripts/fake-printer.mjs"
-  },
-  "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
-    "fflate": "^0.8.4",
-    "lucide-react": "^1.91.0",
-    "manifold-3d": "^4.0.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "saxes": "^6.0.0",
-    "three": "^0.187.0",
-    "three-slicer": "0.4.5"
+    "dev": "npm run dev -w @zplane/web",
+    "build": "npm run build -w @zplane/web",
+    "preview": "npm run preview -w @zplane/web",
+    "test": "npm test --workspaces --if-present",
+    "test:browser": "npm run test:browser -w @zplane/web",
+    "printer:fake": "npm run printer:fake -w @zplane/web",
+    "format": "prettier --write ."
   },
   "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.187.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "fake-indexeddb": "^6.2.9",
-    "playwright": "^1.66.0",
-    "prettier": "^3.10.2",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "prettier": "^3.10.2"
   },
   "overrides": {
     "three-slicer-viewer": {
-      "three": "$three"
+      "three": "^0.187.0"
     }
   }
 }

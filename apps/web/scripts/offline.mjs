@@ -1,7 +1,17 @@
 // Derive the offline manifest from the completed production build, including
 // hashed WASM and worker entry points that the first page load may not request.
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+
+// Workspaces hoist dependencies to the repository root, so each package is looked up from here upward.
+function packageRoot(name) {
+  for (let dir = resolve('.'); ; dir = dirname(dir)) {
+    const root = join(dir, 'node_modules', name)
+    if (existsSync(join(root, 'package.json'))) return root + '/'
+    if (dir === dirname(dir)) throw new Error('Cannot find the installed package ' + name)
+  }
+}
 
 const notices = []
 for (const name of [
@@ -17,7 +27,7 @@ for (const name of [
   'saxes',
   '@fontsource-variable/geist',
 ]) {
-  const root = 'node_modules/' + name + '/'
+  const root = packageRoot(name)
   const pkg = JSON.parse(readFileSync(root + 'package.json', 'utf8'))
   notices.push(
     name + ' ' + pkg.version + ' (' + pkg.license + ')',
