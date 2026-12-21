@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Monitor, Palette, X } from 'lucide-react'
 import { Switch } from './controls'
+import { desktop } from './desktop'
 
 const themes = { studio: 'Studio', graphite: 'Graphite', blueprint: 'Blueprint', sage: 'Sage' }
 export type Theme = keyof typeof themes
@@ -32,9 +33,16 @@ export function useTheme() {
   useLayoutEffect(() => {
     const root = document.documentElement
     root.dataset.theme = theme
-    const color = getComputedStyle(root).getPropertyValue('--surface').trim()
+    const style = getComputedStyle(root)
+    const color = style.getPropertyValue('--surface').trim()
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color)
-  }, [theme])
+    // The desktop window fills with this color while it resizes, and its menus and dialogs
+    // follow the theme's light or dark scheme.
+    desktop?.app.setTheme({
+      scheme: preference === 'system' ? 'system' : style.colorScheme === 'dark' ? 'dark' : 'light',
+      background: color,
+    })
+  }, [theme, preference])
   useEffect(() => {
     try {
       localStorage.setItem(key, preference)

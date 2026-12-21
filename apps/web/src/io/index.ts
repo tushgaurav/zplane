@@ -3,7 +3,15 @@ import { MAX_MODEL_SIZE } from './mesh'
 
 export { exportSTL } from './mesh'
 export { export3MF } from './export3MF'
-export { autosave, restore, loadProject, saveProject, type ProjectData } from './project'
+export {
+  autosave,
+  restore,
+  loadProject,
+  saveProject,
+  type ProjectData,
+  type SavedDocument,
+  type Autosaved,
+} from './project'
 
 export async function importModel(file: File): Promise<BufferGeometry> {
   const extension = file.name.split('.').pop()?.toLowerCase()

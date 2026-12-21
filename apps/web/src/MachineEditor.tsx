@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { Num, Row, Select } from './controls'
+import { saveFile } from './native/files'
 import {
   cleanMachine,
   defaultGcode,
@@ -36,12 +37,7 @@ export type Draft = MachineDefinition & {
 
 export function downloadPrinter(entry: SavedPrinter) {
   const blob = new Blob([JSON.stringify(entry, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.download = entry.name.replace(/[\\/:*?"<>|]/g, '-') + '.zplane-printer.json'
-  link.href = url
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  void saveFile(blob, entry.name + '.zplane-printer.json')
 }
 
 function problems(text: string, label: string) {

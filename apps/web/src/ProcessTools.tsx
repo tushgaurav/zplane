@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { Dialog, IconButton, Num, Select, Switch } from './controls'
+import { saveFile } from './native/files'
 import {
   applyProcess,
   fileLimit,
@@ -390,12 +391,7 @@ function ExpertDialog({ settings: s, update }: Props) {
 
 function download(preset: ProcessPreset) {
   const blob = new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.download = preset.name.replace(/[\\/:*?"<>|]/g, '-') + '.zplane-preset.json'
-  link.href = url
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  void saveFile(blob, preset.name + '.zplane-preset.json')
 }
 
 function PresetLibrary({ settings: s, update }: Props) {

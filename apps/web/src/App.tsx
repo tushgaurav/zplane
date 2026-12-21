@@ -136,6 +136,13 @@ import { expertDefaults } from './engine/processSettings'
 import { thumbnailSetting } from './io/thumbnailExport'
 import { DevicePage, type DeviceFocus, type PlateJob } from './DevicePage'
 import { SendToPrinter } from './SendToPrinter'
+import { desktop } from './desktop'
+import { pathOf, pickFiles, saveFile, type OpenKind } from './native/files'
+import { useDocument } from './native/document'
+import { useNativeMenu } from './native/menu'
+import { useNotices } from './native/notices'
+import { Toast } from './native/Toast'
+import { useOpenedFiles, useWindowFrame } from './native/window'
 
 const key = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '
 const views: View[] = ['home', 'top', 'front', 'right', 'back', 'left', 'bottom']
@@ -155,13 +162,6 @@ type Sliced = { parts: Part[]; settings: Settings; result: SliceResult }
 const plural = (n: number) => (n === 1 ? 'One object' : n + ' objects')
 const pathDefaults = [false, true, true, true, true, true, true]
 
-function download(blob: Blob, name: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name.replace(/[/\\:*?"<>|]/g, '-')
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-}
 function App() {
   const appearance = useTheme()
   const [p, setProject] = useState(demo)
@@ -173,6 +173,8 @@ function App() {
   const [popup, setPopup] = useState(''),
     [dialog, setDialog] = useState(''),
     [toast, setToast] = useState('')
+  // The file the current toast is about, which the desktop app can show in Finder.
+  const [noticeFile, setNoticeFile] = useState<{ text: string; path: string }>()
   const [coords, setCoords] = useState([0, 0])
   const [zoom, setZoom] = useState(100),
     [grid, setGrid] = useState(true),
@@ -199,7 +201,8 @@ function App() {
     cube = useRef<HTMLCanvasElement>(null),
     axes = useRef<HTMLCanvasElement>(null)
   const file = useRef<HTMLInputElement>(null),
-    lastProject = useRef(p)
+    lastProject = useRef(p),
+    navbar = useRef<HTMLElement>(null)
   const s = p.settings,
     visible = p.parts.filter((q) => !q.hidden)
   const plates = platesOf(p),
@@ -269,6 +272,12 @@ function App() {
     if (id) setSelected(id)
     setPopup('')
   }
+  const doc = useDocument(p, {
+    current: () => lastProject.current,
+    rename: (name) => change({ name }),
+    loaded,
+    fail,
+  })
   const patchPart = (id: string, patch: Partial<Part>) =>
     change({ parts: lastProject.current.parts.map((q) => (q.id === id ? { ...q, ...patch } : q)) }, id)
   const history = (forward: boolean) => {
@@ -279,7 +288,7 @@ function App() {
     const changed = platesOf(next).findIndex(
       (q) => !before.some((b) => b.parts === q.parts && b.actions === q.actions),
     )
-    if (changed >= 0) next = switchPlate(next, changed)
+    if (changed >= 0) next = doc.derived(next, switchPlate(next, changed))
     // Layer actions never need a new slice, so stepping through them keeps the preview.
     const after = platesOf(next)
     if (
@@ -298,9 +307,11 @@ function App() {
     setSelected(next.parts.find((q) => !q.hidden)?.id)
   }
   const home = () => view.current?.view('home')
-  const replace = (next: Project) => {
+  // `path` is the file a project was opened from. Any other replacement is a new document.
+  const replace = (next: Project, path?: string) => {
     setDevicePage(undefined)
     change({ plates: undefined, active: undefined, actions: undefined, ...next }, next.parts[0]?.id)
+    doc.adopt(lastProject.current, path)
     setTool('select')
     close()
     setSheet(false)
@@ -330,7 +341,7 @@ function App() {
       setToast('Some objects are outside the bed. Use Scale to fit them.')
     else if (moved) setToast(spill(moved, to, project))
   }
-  async function load(files: FileList | null) {
+  async function load(files: FileList | File[] | null) {
     if (!files?.length || working) return
     setDevicePage(undefined)
     const list = Array.from(files)
@@ -371,7 +382,7 @@ function App() {
     try {
       if (list.some((f) => /\.zplane$/i.test(f.name))) {
         if (list.length !== 1) throw Error('Open one Zplane project at a time.')
-        replace(unpack(await loadProject(list[0])))
+        replace(unpack(await loadProject(list[0])), pathOf(list[0]))
       } else {
         const parts = []
         for (const f of list) parts.push(newPart(f.name, await importModel(f)))
@@ -394,9 +405,19 @@ function App() {
     })
   }
   const openFile = () => {
-    file.current?.click()
+    if (desktop) openNative('any')
+    else file.current?.click()
     close()
   }
+  // The desktop app's Open dialog, which can also offer only models or only G-code.
+  const openNative = (kind: OpenKind) => {
+    close()
+    pickFiles(kind).then((files) => {
+      if (files.length) void load(files)
+    }, fail)
+  }
+  const newProject = () =>
+    replace({ ...p, name: 'Untitled', parts: [], plates: undefined, active: undefined, actions: undefined })
   // Every G-code file leaves through exportGcode, for one plate or all of them.
   const plateGcode = (i: number) =>
     exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })
@@ -446,6 +467,8 @@ function App() {
   }
   const save = async (ext: string) => {
     close()
+    // The desktop app saves the project to its own file, like any document.
+    if (ext === 'zplane' && desktop) return doc.save(false)
     try {
       const blob =
         ext === 'zplane'
@@ -455,7 +478,7 @@ function App() {
             : ext === '3mf'
               ? export3MF(triangles(p.parts))
               : exportSTL(triangles(p.parts))
-      download(blob, (ext === 'zplane' ? p.name : fileName) + '.' + ext)
+      void saveFile(blob, (ext === 'zplane' ? p.name : fileName) + '.' + ext)
     } catch (e) {
       fail(e)
     }
@@ -656,7 +679,7 @@ function App() {
           error ? reject(error) : resolve(out),
         ),
       )
-      download(
+      void saveFile(
         new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/zip' }),
         p.name + ' plates.zip',
       )
@@ -747,6 +770,7 @@ function App() {
         const saved = unpack(data)
         setProject(saved)
         lastProject.current = saved
+        doc.restored(saved, data.document)
         setSelected(saved.parts.find((a) => !a.hidden)?.id)
       })
       .catch(() => setSaved('Recovery unavailable'))
@@ -759,7 +783,7 @@ function App() {
     const saveNow = () => {
       if (!pending) return
       pending = false
-      autosave(pack(p))
+      autosave({ ...pack(p), document: doc.stored })
         .then(() => {
           if (lastProject.current === p) setSaved('Saved Locally')
         })
@@ -774,10 +798,10 @@ function App() {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onHide)
     }
-  }, [loaded, p])
+  }, [loaded, p, doc.stored?.path, doc.stored?.edited])
   useEffect(() => {
     if (!toast) return
-    const id = setTimeout(() => setToast(''), 4700)
+    const id = setTimeout(() => setToast(''), noticeFile?.text === toast ? 8000 : 4700)
     return () => clearTimeout(id)
   }, [toast])
   useEffect(() => {
@@ -809,7 +833,7 @@ function App() {
         if (k === 'escape' && working) job.current?.abort()
         else if ((e.metaKey || e.ctrlKey) && k === 's' && !working) {
           e.preventDefault()
-          save('zplane')
+          saveKey(e)
         }
         return
       }
@@ -823,7 +847,7 @@ function App() {
       }
       if (working) return
       if (e.metaKey || e.ctrlKey) {
-        if (k === 's') save('zplane')
+        if (k === 's') saveKey(e)
         else if (k === 'o') openFile()
         else if (k === 'z') history(e.shiftKey)
         else if (k === 'y') history(true)
@@ -870,6 +894,69 @@ function App() {
       window.removeEventListener('keydown', onKey)
     }
   })
+  // In the desktop app Shift turns Save into Save As.
+  const saveKey = (e: KeyboardEvent) => (desktop && e.shiftKey ? doc.save(true) : save('zplane'))
+  useNotices(({ text, path }) => {
+    setToast(text)
+    setNoticeFile(path ? { text, path } : undefined)
+  })
+  useWindowFrame(navbar)
+  useOpenedFiles({ listen: loaded, busy: !!working, open: (files) => void load(files) })
+  useNativeMenu(
+    {
+      ready: loaded && !gpuError,
+      busy: !!working,
+      modal: !!dialog,
+      device: !!devicePage,
+      part: !!part,
+      preview: !!show,
+      external: !!external,
+      undo: past.length > 0,
+      redo: future.length > 0,
+      plates: plates.length,
+      plate,
+      grid,
+      overhangs,
+      tool,
+      exportLabel: exportAction,
+    },
+    {
+      newProject,
+      open: openNative,
+      save: (as) => (as ? doc.save(true) : save('zplane')),
+      exportFile: (ext) => save(ext),
+      modal,
+      action,
+      tool: pickTool,
+      plateAction,
+      camera: (v) => view.current?.view(v),
+      go,
+      history,
+      duplicate,
+      remove: () => remove(),
+      arrange: auto,
+      prepare: () => {
+        setDevicePage(undefined)
+        prepare()
+      },
+      preview: () => {
+        setDevicePage(undefined)
+        run()
+      },
+      device: () => openDevice(),
+      slice: () => {
+        setDevicePage(undefined)
+        run()
+      },
+      sliceAll,
+      frame: () => view.current?.focus(),
+      home,
+      grid: () => setGrid(!grid),
+      overhangs: () => setOverhangs(!overhangs),
+      themes: () => setPopup('themes'),
+    },
+    loaded,
+  )
   const togglePlay = () => {
     if (show && layer === show.layers.length) setLayer(1)
     setPlaying(!playing)
@@ -898,7 +985,7 @@ function App() {
         accept=".stl,.obj,.3mf,.zplane,.gcode,.gco,.g"
         onChange={(e) => load(e.target.files)}
       />
-      <header className="navbar">
+      <header className="navbar" ref={navbar}>
         <div className="brand">
           <span>zplane</span>
         </div>
@@ -915,20 +1002,7 @@ function App() {
           </button>
           {popup === 'project' && (
             <div className="floating menu pop">
-              <MenuItem
-                icon={FilePlus2}
-                label="New Project"
-                onClick={() =>
-                  replace({
-                    ...p,
-                    name: 'Untitled',
-                    parts: [],
-                    plates: undefined,
-                    active: undefined,
-                    actions: undefined,
-                  })
-                }
-              />
+              <MenuItem icon={FilePlus2} label="New Project" onClick={newProject} />
               <MenuItem icon={FolderOpen} label="Open File…" shortcut={key + 'O'} onClick={openFile} />
               <MenuItem icon={FileCode2} label="Open G-Code…" onClick={openFile} />
               <MenuItem
@@ -1504,7 +1578,7 @@ function App() {
           project={p}
           open={replace}
           close={close}
-          download={download}
+          download={saveFile}
           capture={() => view.current?.thumbnail() ?? ''}
         />
       )}
@@ -1803,10 +1877,11 @@ function App() {
         </div>
       )}
       {toast && (
-        <button className="toast" role="status" onClick={() => setToast('')}>
-          {toast}
-          <X />
-        </button>
+        <Toast
+          text={toast}
+          reveal={noticeFile?.text === toast ? noticeFile.path : undefined}
+          close={() => setToast('')}
+        />
       )}
     </div>
   )
