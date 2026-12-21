@@ -162,16 +162,27 @@ header,
   gap: 8px;
   user-select: none;
 }
-/* In the desktop app the top bar is the window's title bar: drag it to move the window. */
-:root[data-desktop] .navbar {
+/* In the Mac app the top bar is the window's title bar: drag it to move the window and
+   double-click it to zoom. Windows and Linux keep their standard frame. */
+:root[data-desktop='darwin'] .navbar {
   -webkit-app-region: drag;
 }
-:root[data-desktop] .navbar :is(button, a, input, select, [role='tab'], [data-menu], .floating) {
+:root[data-desktop='darwin'] .navbar :is(button, a, input, select, [role='tab'], [data-menu], .floating) {
   -webkit-app-region: no-drag;
 }
-/* Room for the close, minimize and zoom buttons macOS draws at the top left. */
-:root[data-desktop='darwin'] .navbar {
-  padding-left: 92px;
+/* Menus, popups and dialogs can reach over the bar from elsewhere in the page. They come after
+   it, so marking them takes their area back out of the draggable bar. */
+:root[data-desktop='darwin'] :is(dialog, [data-menu], .floating, .toast) {
+  -webkit-app-region: no-drag;
+}
+/* A modal dialog's backdrop covers the bar, and a click on it closes the dialog. */
+:root[data-desktop='darwin']:has(dialog[open]) .navbar {
+  -webkit-app-region: no-drag;
+}
+/* Room for the close, minimize and zoom buttons macOS draws at the top left. The window says
+   how wide they are at the current zoom. Full screen hides them. */
+:root[data-desktop='darwin']:not([data-fullscreen]) .navbar {
+  padding-left: var(--window-buttons, 92px);
 }
 .brand::before {
   content: '';
@@ -1004,6 +1015,31 @@ aside {
 }
 .toast svg {
   width: 15px;
+}
+.toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 7px 7px 16px;
+}
+.toast-action {
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--tip-text);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tip-text) 14%, transparent);
+}
+.toast-action:hover {
+  background: color-mix(in srgb, var(--tip-text) 24%, transparent);
+}
+.toast-close {
+  width: 28px;
+  height: 28px;
+  color: var(--tip-text);
+  opacity: 0.7;
+}
+.toast-close:hover {
+  opacity: 1;
 }
 dialog {
   background: var(--surface);

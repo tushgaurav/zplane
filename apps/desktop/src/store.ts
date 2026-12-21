@@ -6,10 +6,16 @@ import { dirname, join } from 'node:path'
  * file just means defaults. */
 export interface Stored {
   window?: { x?: number; y?: number; width: number; height: number; maximized?: boolean }
+  /** Page zoom chosen with View → Zoom In and Zoom Out, as a Chromium zoom level. */
+  zoom?: number
   /** Path to OrcaSlicer when the user chose one by hand. */
   orcaPath?: string
   /** Most recent first. */
   recentFiles?: string[]
+  /** The folder the Open or Save dialog was last used in, for each kind of file. */
+  folders?: Record<string, string>
+  /** The page's theme at the end of the last run, so the next window opens in its colors. */
+  theme?: { scheme: 'light' | 'dark' | 'system'; background: string }
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')

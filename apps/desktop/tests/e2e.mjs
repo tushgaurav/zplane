@@ -50,3 +50,6 @@ try {
   await app.close()
   rmSync(userData, { recursive: true, force: true })
 }
+
+// Menus, files and the window, in a fresh app of their own.
+await import('./shell.e2e.mjs')

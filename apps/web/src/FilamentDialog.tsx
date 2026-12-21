@@ -17,6 +17,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { Num, Row, Select, Spool, Switch } from './controls'
+import { saveFile } from './native/files'
 import { expertDefaults } from './engine/processSettings'
 import { printerOf } from './printers'
 import { colors, materials, type Project } from './project'
@@ -73,12 +74,7 @@ const isGeneric = (d: SavedFilament) =>
 
 function download(entry: SavedFilament) {
   const blob = new Blob([JSON.stringify(entry, null, 2)], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.download = entry.filament.name.replace(/[\\/:*?"<>|]/g, '-') + '.zplane-filament.json'
-  link.href = url
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 30000)
+  void saveFile(blob, entry.filament.name + '.zplane-filament.json')
 }
 
 const message = (e: unknown) =>

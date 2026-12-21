@@ -12,10 +12,9 @@ import { closedPort, connectPage } from './testing.ts'
 const service = new NetService()
 const page = connectPage(service)
 // The page finds the desktop app's API on window.zplane when its modules load.
-;(globalThis as { zplane?: Partial<DesktopApi> }).zplane = {
-  net: page.api,
-  app: { platform: 'darwin', version: '0.0.0', openExternal: async () => {}, setDocument: () => {} },
-}
+// The drivers use its connections and ask which system they are on. Nothing else is needed here.
+type Api = { net: DesktopApi['net']; app: Pick<DesktopApi['app'], 'platform'> }
+;(globalThis as { zplane?: Api }).zplane = { net: page.api, app: { platform: 'darwin' } }
 const { CrealityClient } = await import('../../../web/src/connect/creality.ts')
 const { MoonrakerClient } = await import('../../../web/src/connect/moonraker.ts')
 const { helpFor } = await import('../../../web/src/connect/help.ts')

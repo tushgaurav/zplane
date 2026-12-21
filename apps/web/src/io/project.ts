@@ -5,6 +5,12 @@ export type ProjectData = {
   geometries: Record<string, Float32Array>
 }
 
+/** The file the working project was opened from or saved to, in the desktop app. */
+export type SavedDocument = { path: string; edited: boolean }
+
+/** The working project as the app stores it between sessions. */
+export type Autosaved = ProjectData & { document?: SavedDocument }
+
 // A .zplane file is a versioned header, UTF-8 JSON, then tightly packed
 // little-endian Float32 XYZ arrays. Preserve float bits across round trips.
 const signature = 'ZPLANE01'
@@ -118,7 +124,7 @@ export function database() {
   return opening
 }
 
-export async function autosave(data: ProjectData): Promise<void> {
+export async function autosave(data: Autosaved): Promise<void> {
   const db = await database()
   return new Promise((resolve, reject) => {
     const tx = db.transaction('projects', 'readwrite')
@@ -128,7 +134,7 @@ export async function autosave(data: ProjectData): Promise<void> {
   })
 }
 
-export async function restore(): Promise<ProjectData | null> {
+export async function restore(): Promise<Autosaved | null> {
   const db = await database()
   return new Promise((resolve, reject) => {
     const tx = db.transaction('projects', 'readonly')
