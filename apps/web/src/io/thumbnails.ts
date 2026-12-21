@@ -40,7 +40,8 @@ export function thumbnailBlock(png: Uint8Array, [w, h]: Size) {
 }
 
 /** Insert blocks after the summary comments at the very top, before any command,
- * so hosts that only scan the start of a file find them. */
+ * so hosts that only scan the start of a file find them. OrcaSlicer's own files put them in a
+ * thumbnail block right after its header block, so its G-code gets the same layout. */
 export function withThumbnails(gcode: string, blocks: string[]) {
   if (!blocks.length) return gcode
   let at = 0
@@ -49,6 +50,14 @@ export function withThumbnails(gcode: string, blocks: string[]) {
     if (end < 0) break
     at = end + 1
   }
+  if (gcode.slice(0, at).includes('; HEADER_BLOCK_END\n'))
+    return (
+      gcode.slice(0, at) +
+      '\n; THUMBNAIL_BLOCK_START\n;\n' +
+      blocks.join('\n') +
+      '\n; THUMBNAIL_BLOCK_END\n' +
+      gcode.slice(at)
+    )
   return gcode.slice(0, at) + ';\n' + blocks.join('\n') + '\n' + gcode.slice(at)
 }
 

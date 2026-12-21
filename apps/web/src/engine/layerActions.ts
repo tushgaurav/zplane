@@ -144,6 +144,50 @@ const draws = (line: string) => isMove(line) && /[XYE]/.test(line.split(';', 1)[
 /** Value of a pressure advance ramp for a layer whose top is at `top` mm. */
 export const advanceAt = (a: LayerAction, top: number) => round(a.value! + a.step! * top)
 
+// The kernel marks raft layers '; raft n Zz' and the rest '; LAYER n Zz'. Match them by
+// height so a marker without preview paths cannot shift the count.
+function websiteMarkers(lines: string[], layers: Pick<Layer, 'z'>[]) {
+  const markers: number[] = []
+  let next = 0
+  for (let i = 0; i < lines.length && next < layers.length; i++) {
+    const m = /^; (?:raft|LAYER) \d+ Z(-?[\d.]+)/.exec(lines[i])
+    if (m && Math.abs(Number(m[1]) - layers[next].z) < 1e-3) {
+      markers.push(i)
+      next++
+    }
+  }
+  return markers
+}
+
+/** An XY move that lays down filament, with relative or absolute E. */
+const extrudes = (line: string) => {
+  if (!/^G[123] /.test(line)) return false
+  const code = line.split(';', 1)[0]
+  return /[XY]/.test(code) && Number(/E(-?\d*\.?\d+)/.exec(code)?.[1]) > 0
+}
+
+// OrcaSlicer starts each layer with ';LAYER_CHANGE', or '; CHANGE_LAYER' for Bambu Lab printers. The
+// preview has a layer for each one with extrusion, in order: a vase's first extrusion is below the height
+// its marker names, so heights cannot be compared.
+function orcaMarkers(lines: string[]) {
+  const markers: number[] = []
+  let open = -1
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (line === ';LAYER_CHANGE' || line === '; CHANGE_LAYER') open = i
+    else if (open >= 0 && extrudes(line)) {
+      markers.push(open)
+      open = -1
+    }
+  }
+  return markers
+}
+
+function lastExtrusion(lines: string[]) {
+  for (let i = lines.length - 1; i >= 0; i--) if (extrudes(lines[i])) return i
+  return lines.length - 1
+}
+
 /** Writes the actions into sliced G-code. Unchanged when there is nothing to do. */
 export function applyLayerActions(
   gcode: string,
@@ -154,20 +198,15 @@ export function applyLayerActions(
   const flavor = flavorOf(s)
   if (!actions?.length || !flavor || !gcode) return gcode
   const lines = gcode.split('\n')
-  // The kernel marks raft layers '; raft n Zz' and the rest '; LAYER n Zz'. Match them by
-  // height so a marker without preview paths cannot shift the count.
-  const markers: number[] = []
-  let next = 0
-  for (let i = 0; i < lines.length && next < layers.length; i++) {
-    const m = /^; (?:raft|LAYER) \d+ Z(-?[\d.]+)/.exec(lines[i])
-    if (m && Math.abs(Number(m[1]) - layers[next].z) < 1e-3) {
-      markers.push(i)
-      next++
-    }
-  }
+  // Zplane's website engine marks layers itself and ends the moves with '; end'. Anything else is
+  // read as OrcaSlicer's G-code, chosen by what the file holds rather than by where it came from.
+  const website = lines.some((line) => /^; (?:raft|LAYER) \d+ Z/.test(line))
+  const markers = website ? websiteMarkers(lines, layers) : orcaMarkers(lines)
   if (markers.length !== layers.length)
     throw new Error('The layer markers in this G-code do not match the preview. Slice the plate again.')
-  const end = lines.lastIndexOf('; end')
+  // Where the moves end and the end G-code begins. OrcaSlicer turns the fan off and runs its end block
+  // after the last extrusion, and those lines stay as they are.
+  const end = website ? lines.lastIndexOf('; end') : lastExtrusion(lines) + 1
   // Insert after the layer change move and the kernel's fan and temperature commands,
   // before the first feature or extruding move.
   const insertion = (marker: number) => {
@@ -181,11 +220,13 @@ export function applyLayerActions(
   const commands = commandsFor(s)
   const blocks = new Map<number, string[]>()
   let temperatureFrom = Infinity,
-    fanFrom = Infinity
+    fanFrom = Infinity,
+    advanceFrom = Infinity
   for (const a of actions) {
     const index = snapLayer(a.z, layers)
     if (index < 0 || (a.kind === 'temperature' && a.value! > max)) continue
     if (a.kind === 'advance') {
+      advanceFrom = Math.min(advanceFrom, markers[index])
       // One command per layer from here up.
       for (let k = index; k < layers.length; k++) {
         const v = fixed(advanceAt(a, layers[k].z))
@@ -248,10 +289,12 @@ export function applyLayerActions(
     const block = blocks.get(i)
     if (block) out.push(...block)
     const line = lines[i]
-    // A user setting holds until the next action: drop the kernel's later changes.
+    // A user setting holds until the next action: drop the slicer's later changes. Only the part
+    // cooling fan: OrcaSlicer drives a printer's other fans with M106 P2 or P3.
     if (i < end || end < 0) {
       if (i >= temperatureFrom && /^M104 S[1-9]/.test(line)) continue
-      if (i >= fanFrom && /^M10[67]\b/.test(line)) continue
+      if (i >= fanFrom && /^M10[67]\b/.test(line) && !/\sP[1-9]/.test(line)) continue
+      if (i >= advanceFrom && /^(?:M900 K|SET_PRESSURE_ADVANCE\b)/.test(line)) continue
     }
     out.push(line)
   }

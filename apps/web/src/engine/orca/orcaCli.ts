@@ -13,6 +13,8 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { OrcaApi, OrcaBase, OrcaBaseRequest, OrcaJob, OrcaOutput, OrcaProgress } from '@zplane/bridge'
+import { readGcodeStream } from '../../io/gcode'
+import { fetchEnvironment, type OrcaEnvironment } from './slice'
 
 export const orcaPath =
   process.env.ZPLANE_ORCA_PATH ?? '/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer'
@@ -260,3 +262,10 @@ export async function cleanUp() {
   if (datadir) await rm(await datadir, { recursive: true, force: true })
   datadir = undefined
 }
+
+/** The app's slice environment, with its worker replaced by the same reader running here. */
+export const nodeEnvironment = (api: OrcaApi): OrcaEnvironment =>
+  fetchEnvironment(api, async (url, bytes, options, signal, onProgress) => {
+    const response = await fetch(url, { signal })
+    return readGcodeStream(response.body!, options, (n) => onProgress(n / bytes))
+  })

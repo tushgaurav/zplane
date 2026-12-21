@@ -5,11 +5,10 @@ import { readFileSync } from 'node:fs'
 import { after, test } from 'node:test'
 import { BoxGeometry } from 'three'
 import type { Failure, OrcaApi, OrcaBase, OrcaFailureCode } from '@zplane/bridge'
-import { readGcodeStream } from '../io/gcode'
 import type { Settings } from './types'
 import { forgetBases } from './orca/base'
-import { cleanUp, orcaInstalled, orcaTimeout, standInOrca } from './orca/orcaCli'
-import { fetchEnvironment, sliceWithOrca, type OrcaEnvironment } from './orca/slice'
+import { cleanUp, nodeEnvironment, orcaInstalled, orcaTimeout, standInOrca } from './orca/orcaCli'
+import { sliceWithOrca, type OrcaEnvironment } from './orca/slice'
 import { isOrcaMissing, OrcaError, useOrca } from './orca/status'
 
 const skip = !orcaInstalled && 'OrcaSlicer is not installed'
@@ -20,13 +19,7 @@ after(async () => {
   await cleanUp()
 })
 
-/** The app's environment, with the worker swapped for the same reader running here. */
-const environment = (api: OrcaApi): OrcaEnvironment =>
-  fetchEnvironment(api, async (url, bytes, options, signal, onProgress) => {
-    const response = await fetch(url, { signal })
-    return readGcodeStream(response.body!, options, (n) => onProgress(n / bytes))
-  })
-const env = environment(orca.api)
+const env = nodeEnvironment(orca.api)
 
 const k1Settings: Settings = {
   bed: [220, 220, 250],
@@ -135,12 +128,12 @@ test(
       },
     }
     const withStats = await sliceWithOrca(box(), marlin, env)
-    const result = await sliceWithOrca(box(), marlin, environment(api))
+    const result = await sliceWithOrca(box(), marlin, nodeEnvironment(api))
     assert.ok(Math.abs(result.seconds - withStats.seconds) <= 1)
     assert.ok(Math.abs(result.grams - withStats.grams) < 0.01)
     assert.ok(result.modelSeconds! > 0)
     assert.ok(Math.abs(sum(result.layers.map((l) => l.seconds!)) - result.seconds) < 0.01)
-    const quick = await sliceWithOrca(box(), marlin, environment(api), undefined, undefined, true)
+    const quick = await sliceWithOrca(box(), marlin, nodeEnvironment(api), undefined, undefined, true)
     assert.ok(Math.abs(quick.seconds - withStats.seconds) <= 1)
   },
 )
@@ -169,7 +162,7 @@ test('canceling stops OrcaSlicer and rejects like the website', { skip, timeout:
     sliceWithOrca(
       big,
       { ...marlin, layerHeight: 0.08, infill: 60, pattern: 'gyroid' },
-      environment(api),
+      nodeEnvironment(api),
       (p) => progress.push(p),
       controller.signal,
     ),
@@ -193,7 +186,7 @@ function failing(failure: Failure<OrcaFailureCode>): OrcaEnvironment {
     slice: async () => ({ ok: false, error: failure }),
     release: (id) => void released.push(id),
   }
-  return environment(api)
+  return nodeEnvironment(api)
 }
 
 test('OrcaSlicer’s failures become messages a user can act on', async () => {

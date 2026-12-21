@@ -14,5 +14,5 @@ export async function exportGcode(result: SliceResult, context: ExportContext): 
     context.plate.actions,
     context.project.settings,
   )
-  return addThumbnails(gcode, context)
+  return addThumbnails(gcode, context, result.thumbnails)
 }
