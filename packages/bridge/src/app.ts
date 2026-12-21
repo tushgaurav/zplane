@@ -105,6 +105,9 @@ export interface ThemeState {
   background: string
 }
 
+/** What the user chose to do with a project's unsaved changes. */
+export type SaveAnswer = 'save' | 'discard' | 'cancel'
+
 export interface AppApi {
   platform: Platform
   /** The desktop app's version, such as "0.1.0". */
@@ -113,6 +116,9 @@ export interface AppApi {
   openExternal(url: string): Promise<void>
   /** Updates the window title, the proxy icon and the unsaved-changes mark. */
   setDocument(state: DocumentState): void
+  /** Asks whether to save the changes to the project called `name` before another project
+   * takes its place in the window. */
+  askToSave(name: string): Promise<SaveAnswer>
   /** Enables, disables and checks the application menu's items. */
   setMenuState(state: MenuState): void
   /** Menu commands. Returns a function that stops listening. Commands chosen before the page
@@ -134,6 +140,7 @@ export interface AppApi {
 export const appChannels = {
   openExternal: 'app:open-external',
   setDocument: 'app:set-document',
+  askToSave: 'app:ask-to-save',
   setMenuState: 'app:set-menu-state',
   command: 'app:command',
   /** The page calls this once it listens for commands, so queued ones are sent. */

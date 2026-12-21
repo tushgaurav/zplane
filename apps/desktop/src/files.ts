@@ -27,12 +27,12 @@ export function registerFiles() {
   })
   handle(filesChannels.chooseSavePath, (event, options: unknown) => choose(event, options))
   handle(filesChannels.write, (_event, path: unknown, data: unknown) => {
-    const target = grants.check(path)
+    const target = grants.write(path)
     if (!target) return fail('denied', 'Zplane can only replace files you chose. Use Save As instead.')
     return write(target, data)
   })
   receive(filesChannels.reveal, (_event, path: unknown) => {
-    const target = grants.check(path)
+    const target = grants.reveal(path)
     if (target) shell.showItemInFolder(target)
   })
   receive(filesChannels.ready, (event) => filesReady(event.sender))
@@ -130,7 +130,7 @@ async function choose(event: IpcMainInvokeEvent, value: unknown): Promise<string
   const path = await withExtension(result.filePath, filters, parent)
   if (!path) return undefined
   rememberFolder(kind, path)
-  grants.add(path)
+  grants.allowWrite(path)
   return path
 }
 
@@ -148,9 +148,7 @@ async function write(path: string, data: unknown): Promise<Result<SavedFile>> {
   } catch (error) {
     return fail('unwritable', fileErrorMessage(error, 'save', name))
   }
-  // Projects join Open Recent. Exports are not documents to reopen, but the page may still
-  // show them in Finder.
+  // Projects join Open Recent. Exports are not documents to reopen.
   if (typeOf(path) === 'project') noteFile(path)
-  else grants.add(path)
   return ok({ path, name })
 }

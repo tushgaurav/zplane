@@ -71,12 +71,24 @@ async function launch(args = []) {
   await page.locator('.navbar').waitFor({ timeout: 30000 })
   // Native dialogs answer from a list the test fills; Finder only records what it was asked.
   await app.evaluate(({ dialog, shell }) => {
-    globalThis.calls = { save: [], open: [], reveal: [] }
-    globalThis.answers = { save: [], open: [] }
+    globalThis.calls = { save: [], open: [], reveal: [], message: [] }
+    globalThis.answers = { save: [], open: [], message: [] }
     dialog.showSaveDialog = async (...args) => {
       calls.save.push(args.at(-1))
-      const filePath = answers.save.shift()
+      let filePath = answers.save.shift()
+      // An answer can take a while, like a person deciding on a name.
+      if (filePath && typeof filePath === 'object') {
+        await new Promise((resolve) => setTimeout(resolve, filePath.after))
+        filePath = filePath.filePath
+      }
       return filePath ? { canceled: false, filePath } : { canceled: true, filePath: '' }
+    }
+    // A message box answers with the label of one of its buttons, or cancels.
+    dialog.showMessageBox = async (...args) => {
+      const options = args.at(-1)
+      calls.message.push(options)
+      const response = options.buttons.indexOf(answers.message.shift())
+      return { response: response < 0 ? options.cancelId : response }
     }
     dialog.showOpenDialog = async (...args) => {
       calls.open.push(args.at(-1))
@@ -306,6 +318,15 @@ try {
     await page.evaluate(() => window.zplane.files.reveal('/etc/hosts'))
     await sleep(200)
     assert.deepEqual((await calls(app)).reveal, [bracket])
+    // A model the user opened was only read: the page may show it, never replace it.
+    const model = readFileSync(tetra)
+    const kept = await page.evaluate((path) => window.zplane.files.write(path, 'x'), tetra)
+    assert.equal(kept.ok, false)
+    assert.equal(kept.error.code, 'denied')
+    assert.ok(readFileSync(tetra).equals(model))
+    await page.evaluate((path) => window.zplane.files.reveal(path), tetra)
+    await until(async () => (await calls(app)).reveal.length === 2, 'the opened model in Finder')
+    assert.deepEqual((await calls(app)).reveal, [bracket, tetra])
     console.log('Path grants OK')
 
     // Save As starts beside the project's file and moves the document to the new one.
@@ -349,6 +370,44 @@ try {
       'the missing file to leave Open Recent',
     )
     console.log('open-file and missing files OK')
+
+    // The project has changes its file lacks, so another project asks before it takes its place.
+    const asked = async () => (await calls(app)).message.length
+    assert.equal(await asked(), 0, 'Nothing asked so far')
+    await clickRecent(app, 'Bracket.zplane')
+    await until(async () => (await asked()) === 1, 'the question about unsaved changes')
+    assert.match((await calls(app)).message[0].message, /save the changes to “Copy”/)
+    await sleep(300)
+    assert.equal(await title(page), 'Copy', 'Cancel keeps the project')
+    assert.equal(await objects(page), 5)
+    // Don't Save opens the other project and leaves the file as it was. Undo brings the
+    // changes back, still unsaved.
+    const unsaved = readFileSync(copy)
+    await answer(app, 'message', "Don't Save")
+    await clickRecent(app, 'Bracket.zplane')
+    await until(async () => (await title(page)) === 'Bracket', 'the other project')
+    assert.ok(readFileSync(copy).equals(unsaved))
+    await click(app, 'undo')
+    await until(async () => (await title(page)) === 'Copy', 'Undo of the open')
+    assert.equal(await objects(page), 5)
+    if (mac) await until(async () => (await windowInfo(app)).edited, 'the unsaved-changes mark again')
+    // Save writes the file first.
+    await answer(app, 'message', 'Save')
+    await click(app, 'new-project')
+    await until(async () => (await title(page)) === 'Untitled', 'the new project')
+    assert.equal(await asked(), 3)
+    assert.ok(!readFileSync(copy).equals(unsaved), 'The changes were saved first')
+    assert.equal((await calls(app)).save.length, 4, 'Saving to its own file asks nothing')
+    // A project without a file never asks, and neither does one whose file is up to date.
+    await click(app, 'undo')
+    await until(async () => (await title(page)) === 'Copy', 'Undo of New Project')
+    if (mac) await until(async () => !(await windowInfo(app)).edited, 'a saved project')
+    await clickRecent(app, 'Bracket.zplane')
+    await until(async () => (await title(page)) === 'Bracket', 'the other project without a question')
+    await click(app, 'undo')
+    await until(async () => (await title(page)) === 'Copy', 'Undo of the open')
+    assert.equal(await asked(), 3)
+    console.log('Unsaved changes OK')
 
     // The window follows the page's theme.
     await page.keyboard.press('t')
@@ -452,11 +511,50 @@ try {
     await until(async () => (await objects(page)) === 7, 'the file from the second launch')
     console.log('Second launch OK')
 
+    // A project opened while the Save dialog is up waits for the answer, so the file gets the
+    // project the dialog asked about.
+    const late = join(folder, 'Late.zplane')
+    await answer(app, 'save', { after: 1200, filePath: late })
+    await click(app, 'save-as')
+    await until(async () => (await calls(app)).save.length === 1, 'the Save dialog')
+    await app.evaluate(({ app }, path) => app.emit('open-file', { preventDefault() {} }, path), bracket)
+    await sleep(600)
+    assert.equal(await title(page), 'Copy', 'The project waits behind the dialog')
+    await until(async () => (await title(page)) === 'Bracket', 'the project opened during the dialog')
+    assert.equal(await objects(page), 3)
+    assert.equal(readFileSync(late).subarray(0, 8).toString(), 'ZPLANE01')
+    assert.ok(readFileSync(late).length > readFileSync(bracket).length, 'Seven objects, not three')
+    // Both are recent. Which is newer depends on whether the save or the open finished last.
+    assert.deepEqual((await recent(app)).slice(0, 2).sort(), ['Bracket.zplane', 'Late.zplane'])
+    assert.equal((await calls(app)).message.length, 0, 'A saved project is replaced without a question')
+    console.log('Files opened during a dialog OK')
+
     // Clear Menu empties Open Recent.
     await clickRecent(app, 'Clear Menu')
     await until(async () => (await recent(app)).length === 1, 'an empty Open Recent')
+    // The open project keeps its file. Edit it and quit.
+    await click(app, 'duplicate')
+    await until(async () => (await objects(page)) === 4, 'the duplicate')
+    if (mac) await until(async () => (await windowInfo(app)).edited, 'the unsaved-changes mark')
     assert.deepEqual(errors, [], 'The page logged errors')
     console.log('Clear Menu OK')
+  } finally {
+    await app.close()
+  }
+
+  // Third run: the project can be saved to its file, which Open Recent no longer lists.
+  ;({ app, page, errors } = await launch())
+  try {
+    await until(async () => (await title(page)) === 'Bracket', 'the restored project')
+    assert.equal(await objects(page), 4)
+    assert.deepEqual(await recent(app), ['Clear Menu'])
+    const before = readFileSync(bracket)
+    await click(app, 'save')
+    await until(async () => !readFileSync(bracket).equals(before), 'Save to the file of the last run')
+    assert.equal((await calls(app)).save.length, 0)
+    assert.equal(await toast(page), 'Saved Bracket.zplane.')
+    assert.deepEqual(errors, [], 'The page logged errors')
+    console.log('Saving after a relaunch without Open Recent OK')
   } finally {
     await app.close()
   }

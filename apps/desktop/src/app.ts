@@ -9,6 +9,7 @@ import { registerClosing } from './shell/closing.ts'
 import { commandsReady } from './shell/commands.ts'
 import { grants, setCurrentDocument } from './shell/documents.ts'
 import { readMenuState } from './shell/menuState.ts'
+import { askToSave } from './shell/unsaved.ts'
 import { applyTheme, sendWindowState, setTitleBarHeight } from './window.ts'
 
 const mac = process.platform === 'darwin'
@@ -20,8 +21,8 @@ export function registerApp() {
     if (!win || !state || typeof state !== 'object') return
     const { title, path, edited } = state as Record<string, unknown>
     if (typeof title !== 'string') return
-    // Only a file the user chose may become the window's document: Show in Finder reveals it.
-    const file = path === undefined ? undefined : grants.check(path)
+    // Only a file the page may save to can become the window's document.
+    const file = path === undefined ? undefined : grants.write(path)
     const name = title.trim().slice(0, 200) || (file ? basename(file) : '')
     // A Mac window is named after its document. Elsewhere the app's name follows, and a dot
     // marks unsaved changes, since only macOS draws one in the close button.
@@ -34,6 +35,9 @@ export function registerApp() {
     setCurrentDocument(file)
     documentChanged()
   })
+  handle(appChannels.askToSave, (event, name: unknown) =>
+    askToSave(BrowserWindow.fromWebContents(event.sender) ?? undefined, name),
+  )
   receive(appChannels.setMenuState, (_event, state: unknown) => updateMenu(readMenuState(state)))
   receive(appChannels.commandsReady, (event) => commandsReady(event.sender))
   receive(appChannels.setTitleBar, (event, bar: unknown) =>

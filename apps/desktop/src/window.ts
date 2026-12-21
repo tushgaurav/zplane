@@ -47,8 +47,10 @@ export function createWindow() {
   const existing = mainWindow()
   if (existing) return existing
   const saved = stored()
-  // The page's theme from last time, so menus, dialogs and the first frame match it.
-  nativeTheme.themeSource = saved.theme?.scheme ?? 'system'
+  // The page's theme from last time, so menus, dialogs and the first frame match it. The
+  // settings file can hold anything, so it is read as strictly as what the page sends.
+  const theme = readTheme(saved.theme)
+  nativeTheme.themeSource = theme?.scheme ?? 'system'
   const zoom = Number.isFinite(saved.zoom) ? (saved.zoom as number) : 0
   const win = new BrowserWindow({
     width: 1440,
@@ -60,7 +62,7 @@ export function createWindow() {
     title: 'Zplane',
     // The page's background, so opening and resizing show no flash. Studio, the page's
     // default theme, is white.
-    backgroundColor: saved.theme?.background ?? '#ffffff',
+    backgroundColor: theme?.background ?? '#ffffff',
     // On a Mac the page's top bar is the title bar, with the window buttons inside it.
     // Windows and Linux keep the standard frame and menu bar. An overlay title bar there
     // would need the page to make room for buttons whose size depends on the desktop
@@ -210,14 +212,22 @@ export function zoom(step: -1 | 0 | 1) {
 
 const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
+/** A theme as the page sent it or as it was stored, when it is well formed. */
+function readTheme(value: unknown): ThemeState | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const { scheme, background } = value as Partial<ThemeState>
+  if (scheme !== 'light' && scheme !== 'dark' && scheme !== 'system') return undefined
+  if (typeof background !== 'string' || !hex.test(background)) return undefined
+  return { scheme, background }
+}
+
 /** Follows the page's theme: native menus and dialogs in its scheme, the window in its color. */
 export function applyTheme(value: unknown) {
-  if (!value || typeof value !== 'object') return
-  const { scheme, background } = value as Partial<ThemeState>
-  if (scheme !== 'light' && scheme !== 'dark' && scheme !== 'system') return
-  if (typeof background !== 'string' || !hex.test(background)) return
+  const theme = readTheme(value)
+  if (!theme) return
+  const { scheme, background } = theme
   if (nativeTheme.themeSource !== scheme) nativeTheme.themeSource = scheme
   mainWindow()?.setBackgroundColor(background)
-  const last = stored().theme
+  const last = readTheme(stored().theme)
   if (last?.scheme !== scheme || last.background !== background) remember({ theme: { scheme, background } })
 }

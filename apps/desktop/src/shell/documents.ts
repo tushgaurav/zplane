@@ -5,6 +5,7 @@ import { existsSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { FileKind } from '@zplane/bridge'
 import { remember, stored } from '../store.ts'
+import { typeOf } from './fileTypes.ts'
 import { Grants } from './grants.ts'
 import { addRecent, readRecent, removeRecent } from './recent.ts'
 
@@ -17,7 +18,13 @@ export function setCurrentDocument(path: string | undefined) {
   current = path
 }
 
-export const grants = new Grants(recentFiles)
+/** Projects keep their permission to be saved for far longer than Open Recent lists them. The
+ * app reopens with the project it closed with, and Save must still work on it however many
+ * models and G-code files were opened since. */
+const maxProjects = 200
+const projectFiles = () => readRecent(stored().projects, maxProjects)
+
+export const grants = new Grants(projectFiles, recentFiles)
 
 const listeners = new Set<() => void>()
 /** Calls `listener` whenever Open Recent changes. */
@@ -31,9 +38,14 @@ function setRecent(list: string[]) {
 }
 
 /** A file the user opened or saved: it joins Open Recent, here and in the OS's own lists
- * (the Dock menu on a Mac, the jump list on Windows), and the page may now save over it. */
+ * (the Dock menu on a Mac, the jump list on Windows). A project is a document, which the page
+ * may now save over. Anything else was only read, and the page may show where it is. */
 export function noteFile(path: string) {
-  grants.add(path)
+  if (typeOf(path) === 'project') {
+    grants.allowWrite(path)
+    const projects = projectFiles()
+    if (projects[0] !== path) remember({ projects: addRecent(projects, path, maxProjects) })
+  } else grants.allowReveal(path)
   const list = recentFiles()
   if (list[0] !== path) setRecent(addRecent(list, path))
   if (process.platform !== 'linux') app.addRecentDocument(path)
@@ -45,6 +57,9 @@ export function forgetFile(path: string) {
 }
 
 export function clearRecent() {
+  // Clear Menu forgets where the user's files are. Only the open project's file stays known,
+  // so it can still be saved.
+  remember({ projects: current ? [current] : [] })
   setRecent([])
   if (process.platform !== 'linux') app.clearRecentDocuments()
 }

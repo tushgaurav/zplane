@@ -324,7 +324,9 @@ function App() {
   }
   const home = () => view.current?.view('home')
   // `path` is the file a project was opened from. Any other replacement is a new document.
-  const replace = (next: Project, path?: string) => {
+  // The desktop app first asks about changes the open project's file does not have.
+  const replace = async (next: Project, path?: string) => {
+    if (!(await doc.leave())) return
     setDevicePage(undefined)
     change({ plates: undefined, active: undefined, actions: undefined, ...next }, next.parts[0]?.id)
     doc.adopt(lastProject.current, path)
@@ -398,7 +400,7 @@ function App() {
     try {
       if (list.some((f) => /\.zplane$/i.test(f.name))) {
         if (list.length !== 1) throw Error('Open one Zplane project at a time.')
-        replace(unpack(await loadProject(list[0])), pathOf(list[0]))
+        await replace(unpack(await loadProject(list[0])), pathOf(list[0]))
       } else {
         const parts = []
         for (const f of list) parts.push(newPart(f.name, await importModel(f)))
@@ -412,7 +414,7 @@ function App() {
   }
   function sample(m: Sample) {
     const next = initial(m)
-    replace({
+    void replace({
       ...next,
       settings: { ...s, supports: m.id === 'knot' || s.supports },
       price: costOf(p).price,
@@ -433,7 +435,14 @@ function App() {
     }, fail)
   }
   const newProject = () =>
-    replace({ ...p, name: 'Untitled', parts: [], plates: undefined, active: undefined, actions: undefined })
+    void replace({
+      ...p,
+      name: 'Untitled',
+      parts: [],
+      plates: undefined,
+      active: undefined,
+      actions: undefined,
+    })
   // Every G-code file leaves through exportGcode, for one plate or all of them.
   const plateGcode = (i: number) =>
     exportGcode(sliced(plates[i].parts)!, { project: p, plate: plates[i], index: i })

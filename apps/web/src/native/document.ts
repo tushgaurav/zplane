@@ -62,6 +62,7 @@ export function useDocument(
 ) {
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   const previous = useRef<Line>({})
+  const saving = useRef<Promise<boolean>>(undefined)
   const latest = useRef(options)
   latest.current = options
 
@@ -101,10 +102,23 @@ export function useDocument(
     return { path: line.path, edited: !line.saved || !sameDocument(state, line.saved) }
   }
 
-  /** Save writes the project's file, asking where only when it has none. Save As always asks. */
-  async function save(as: boolean) {
-    if (!desktop) return
-    const { current, rename, fail } = latest.current
+  /** Save writes the project's file, asking where only when it has none. Save As always asks.
+   * Resolves to true once the file holds the project. */
+  function save(as: boolean): Promise<boolean> {
+    const run = write(as).catch((error) => {
+      latest.current.fail(error)
+      return false
+    })
+    saving.current = run
+    void run.then(() => {
+      if (saving.current === run) saving.current = undefined
+    })
+    return run
+  }
+
+  async function write(as: boolean): Promise<boolean> {
+    if (!desktop) return false
+    const { current, rename } = latest.current
     const line = lineOf(current())
     let path = as ? undefined : line.path
     if (!path) {
@@ -114,28 +128,46 @@ export function useDocument(
         filters: projectFilters,
         near: line.path,
       })
-      if (!path) return
+      if (!path) return false
+      // The dialog asked about the project that was open then. If another one took its place
+      // meanwhile, the answer is not about it.
+      if (lineOf(current()) !== line) return false
       // The project takes the file's name, so the title, the file and the project agree.
       const name = baseName(path).trim().slice(0, 80)
       if (name && name !== current().name) rename(name)
     }
     const state = current()
-    try {
-      const result = await desktop.files.write(path, await saveProject(pack(state)).arrayBuffer())
-      if (!result.ok) return notify({ text: result.error.message })
-      line.path = result.value.path
-      line.saved = state
-      redraw()
-      notify({ text: `Saved ${result.value.name}.`, path: result.value.path })
-    } catch (error) {
-      fail(error)
+    const result = await desktop.files.write(path, await saveProject(pack(state)).arrayBuffer())
+    if (!result.ok) {
+      notify({ text: result.error.message })
+      return false
     }
+    line.path = result.value.path
+    line.saved = state
+    redraw()
+    notify({ text: `Saved ${result.value.name}.`, path: result.value.path })
+    return true
+  }
+
+  /** True when another project may take this one's place. A project with changes its file
+   * does not have asks first: save them, leave them out, or stay. A project without a file
+   * never asks, here as on the website: Undo brings it back. */
+  async function leave(): Promise<boolean> {
+    if (!desktop) return true
+    // A save that is still writing decides whether there is anything left to ask about.
+    await saving.current
+    const state = latest.current.current()
+    if (!storedFor(state)?.edited) return true
+    const answer = await desktop.app.askToSave(state.name)
+    if (answer === 'save') return save(false)
+    return answer === 'discard'
   }
 
   return {
     /** The file and its state, stored with the working project. */
     stored,
     save,
+    leave,
     /** `state` replaced the project: a file opened from `path`, or a new project without one. */
     adopt(state: Project, path?: string) {
       lines.set(state, path ? { path, saved: state } : {})

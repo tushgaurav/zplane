@@ -50,10 +50,11 @@ export interface Limits {
 const MiB = 1 << 20
 
 export const defaultLimits: Limits = {
-  requests: 64,
+  // Together these bound what replies can hold in memory at once: 256 MiB.
+  requests: 32,
   sockets: 16,
   strays: 128,
-  response: 32 * MiB,
+  response: 8 * MiB,
   upload: 4096 * MiB,
   chunk: 4 * MiB,
   message: 16 * MiB,

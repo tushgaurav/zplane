@@ -12,6 +12,8 @@ export interface Stored {
   orcaPath?: string
   /** Most recent first. */
   recentFiles?: string[]
+  /** Project files the user opened or saved, most recent first. The page may save over these. */
+  projects?: string[]
   /** The folder the Open or Save dialog was last used in, for each kind of file. */
   folders?: Record<string, string>
   /** The page's theme at the end of the last run, so the next window opens in its colors. */

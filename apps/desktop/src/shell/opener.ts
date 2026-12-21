@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { filesChannels, type OpenedFile } from '@zplane/bridge'
+import { dialogOpen } from './commands.ts'
 import { forgetFile, noteFile } from './documents.ts'
 import { fileErrorMessage } from './fileErrors.ts'
 import { sizeProblem } from './fileTypes.ts'
@@ -19,11 +20,18 @@ let timer: NodeJS.Timeout | undefined
  * a moment of each other go to the page as one batch, the way a multiple selection would. */
 export function openPaths(paths: readonly string[]) {
   batch.push(...paths)
+  wait(100)
+}
+
+function wait(ms: number) {
   clearTimeout(timer)
-  timer = setTimeout(() => void flush(), 100)
+  timer = setTimeout(() => void flush(), ms)
 }
 
 async function flush() {
+  // A dialog is asking about the project in the window, such as where to save it. Opening
+  // another project underneath would give the answer to the wrong one, so the files wait.
+  if (dialogOpen()) return wait(250)
   const paths = [...new Set(batch)]
   batch = []
   const { files, problems } = await readFiles(paths)

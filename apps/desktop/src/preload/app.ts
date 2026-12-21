@@ -15,6 +15,7 @@ export const appApi = (version: string): AppApi => ({
   version,
   openExternal: (url) => ipcRenderer.invoke(appChannels.openExternal, url),
   setDocument: (state) => ipcRenderer.send(appChannels.setDocument, state),
+  askToSave: (name) => ipcRenderer.invoke(appChannels.askToSave, name),
   setMenuState: (state) => ipcRenderer.send(appChannels.setMenuState, state),
   onCommand(listener) {
     const stop = listen<Command>(appChannels.command, listener)

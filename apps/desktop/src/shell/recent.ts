@@ -27,8 +27,8 @@ export function recentLabels(paths: readonly string[]): string[] {
 }
 
 /** Recent files as stored, cleaned of anything a damaged settings file could hold. */
-export function readRecent(value: unknown): string[] {
+export function readRecent(value: unknown, max = maxRecent): string[] {
   if (!Array.isArray(value)) return []
   const paths = value.filter((item): item is string => typeof item === 'string' && item.length > 0)
-  return [...new Set(paths)].slice(0, maxRecent)
+  return [...new Set(paths)].slice(0, max)
 }
