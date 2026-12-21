@@ -8,43 +8,12 @@ import { chainFills, chainStats, savedSeconds } from './chain'
 import { measureLayer, type Cursor } from './insights'
 import { Planner, kernelLimits } from './motion'
 import { createSlicer, type SliceLayer } from 'three-slicer'
+import { binaryStl } from './stl'
 import type { Layer, Settings, SliceResult } from './types'
 
 // The WASM kernel takes binary STL with XY relative to the *center* of the bed.
 // Preserve all placements and part-to-part offsets, even on rectangular plates.
-export function toStl(points: Float32Array, [width, depth, height]: Settings['bed']) {
-  const count = points.length / 9
-  if (!Number.isInteger(count) || !count) throw new Error('Add a mesh before slicing.')
-  if (count > 2_000_000) throw new Error('Simplify the plate to fewer than 2 million triangles.')
-  const data = new DataView(new ArrayBuffer(84 + count * 50))
-  data.setUint32(80, count, true)
-  let minZ = Infinity,
-    maxZ = -Infinity
-  for (let i = 0, offset = 96; i < points.length; i += 3) {
-    const x = points[i],
-      y = points[i + 1],
-      z = points[i + 2]
-    if (!Number.isFinite(x + y + z)) throw new Error('The mesh has invalid coordinates.')
-    if (
-      x < -0.001 ||
-      y < -0.001 ||
-      x > width + 0.001 ||
-      y > depth + 0.001 ||
-      z < -0.001 ||
-      z > height + 0.001
-    ) {
-      throw new Error('Move or scale the model to fit the build volume.')
-    }
-    minZ = Math.min(z, minZ)
-    maxZ = Math.max(z, maxZ)
-    data.setFloat32(offset, x - width / 2, true)
-    data.setFloat32(offset + 4, y - depth / 2, true)
-    data.setFloat32(offset + 8, z, true)
-    offset += i % 9 === 6 ? 26 : 12
-  }
-  if (minZ > 0.001) throw new Error('Place the model on the bed before slicing.')
-  return { stl: data.buffer, maxZ }
-}
+export const toStl = (points: Float32Array, bed: Settings['bed']) => binaryStl(points, bed, true)
 
 // Whether the fills of each layer are put in a shorter order, see chain.ts. A vase has none.
 const chained = (s: Settings) => (s.expert?.orderInfill ?? true) && !s.spiral

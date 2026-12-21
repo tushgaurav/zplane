@@ -36,6 +36,9 @@ export interface Settings {
   machine?: MachineSettings
   /** Filament properties beyond the temperatures and fan above. Absent means the built-in generic `material`. */
   filament?: FilamentSettings
+  /** Desktop app only: the OrcaSlicer process preset to build on, by name. Absent means the vendor's preset
+   * closest to the layer height. Zplane's own settings still apply on top of it. */
+  orcaProcess?: string
 }
 
 /** One filament. `material` in Settings holds its type, such as PETG-CF. Optional cooling, pressure advance
@@ -131,6 +134,8 @@ export interface SliceResult {
   warnings: string[]
   /** Zplane's own motion model total before layer and feature times were scaled to `seconds`. */
   modelSeconds?: number
+  /** Thumbnail sizes the printer's OrcaSlicer preset asks for, such as '96x96,300x300'. */
+  thumbnails?: string
 }
 
 export type Job = { triangles: Float32Array; settings: Settings; estimatesOnly?: boolean }

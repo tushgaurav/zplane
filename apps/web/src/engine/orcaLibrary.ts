@@ -2,6 +2,7 @@
 // as its own chunk. The service worker precaches every build file, so it also works offline.
 import type { ProcessData } from 'three-slicer/data/processes.js'
 import { nozzlesOf, type Parents, type Values } from './orcaProcess'
+import { orcaModels } from './orca/names'
 
 export interface LibraryPreset {
   name: string
@@ -14,16 +15,6 @@ export interface OrcaLibrary extends Parents {
   presets: LibraryPreset[]
   /** Profile names for a Zplane printer and nozzle, when the library has that machine. */
   profilesFor(printer: string | undefined, nozzle: number): Set<string>
-}
-
-// Zplane printers and the OrcaSlicer machine model each one corresponds to.
-const models: Record<string, string> = {
-  'Creality Ender-3 V2': 'Creality Ender-3 V2',
-  'Creality Ender-3 Pro': 'Creality Ender-3 Pro',
-  'Creality Ender-5 Pro': 'Creality Ender-5 Pro (2019)',
-  'Creality K1': 'Creality K1',
-  'Bambu Lab A1': 'Bambu Lab A1',
-  'Bambu Lab A1 mini': 'Bambu Lab A1 mini',
 }
 
 export function buildLibrary(data: ProcessData): OrcaLibrary {
@@ -55,7 +46,7 @@ export function buildLibrary(data: ProcessData): OrcaLibrary {
     },
     nozzlesFor: (name) => presets[byName.get(name)?.i ?? -1]?.nozzles ?? [],
     profilesFor(printer, nozzle) {
-      const model = printer && (models[printer] ?? printer)
+      const model = printer && (orcaModels[printer] ?? printer)
       const names = [String(nozzle), nozzle.toFixed(1), nozzle.toFixed(2)].flatMap((n) => [
         `${model} ${n} nozzle`,
         `${model} (${n} nozzle)`,

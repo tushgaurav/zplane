@@ -172,62 +172,98 @@ const sample: GcodeContext = {
   printer_preset: 'Printer',
 }
 
-const format = (value: number | string) =>
+export const format = (value: number | string) =>
   typeof value === 'number' ? String(Number(value.toFixed(3))) : value.replace(/[^a-zA-Z0-9 +._-]/g, '')
 
-/** Replaces placeholders. Returns every problem instead of writing anything unexpanded. */
-export function renderGcode(text: string, base: GcodeContext = sample) {
+const tokens = /\{([^{}]*)\}|\[([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_]+\])?)\]/g
+
+/** What a placeholder becomes, or why it cannot be written. */
+export type Replacement = string | { problem: string }
+
+/**
+ * Finds each placeholder, in Zplane's or OrcaSlicer's spelling, and asks `resolve` what to write for it.
+ * `literal` rewrites the text between placeholders. Returns every problem instead of writing anything
+ * unexpanded: a placeholder that fails is left as it was and its line reported.
+ */
+export function mapPlaceholders(
+  text: string,
+  resolve: (key: keyof GcodeContext, index: string | undefined, token: string) => Replacement,
+  literal: (text: string) => string = (t) => t,
+) {
   const errors: string[] = []
-  const context = derive(base)
   const output = text
     .split('\n')
     .map((line, i) => {
       const before = errors.length
       const problem = (message: string) => errors.push(`Line ${i + 1}: ${message}`)
-      const next = line.replace(
-        /\{([^{}]*)\}|\[([A-Za-z_][A-Za-z0-9_]*(?:\[[A-Za-z0-9_]+\])?)\]/g,
-        (token, braces?: string, brackets?: string) => {
-          const match = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[([A-Za-z0-9_]+)\])?$/.exec(
-            (braces ?? brackets!).trim(),
-          )
-          if (!match) {
-            problem(`unsupported expression ${token.slice(0, 40)}`)
-            return token
-          }
-          let [, name, index] = match
-          name = name.toLowerCase()
-          // The legacy [name_0] spelling means [name][0].
-          const legacy = /^(.+)_([01])$/.exec(name)
-          if (!lookup.has(name) && legacy && !index) [, name, index] = legacy
-          const key = lookup.get(name)
-          if (!key) {
-            problem(`unknown placeholder ${token}`)
-            return token
-          }
-          const value = context[key]
-          if (Array.isArray(value)) {
-            if (index !== '0' && index !== '1') {
-              problem(`${token} needs [0] for X or [1] for Y`)
-              return token
-            }
-            return format(value[+index])
-          }
-          if (index !== undefined && !extruderIndex.includes(index)) {
-            problem(`${token} has an unsupported index`)
-            return token
-          }
-          if (value === undefined) {
-            problem(`${token} is not available for this plate`)
-            return token
-          }
-          return format(value)
-        },
-      )
-      if (errors.length === before && /[{}]/.test(next)) problem('unmatched { or }')
+      let next = '',
+        at = 0,
+        stray = false
+      const plain = (part: string) => {
+        if (/[{}]/.test(part)) stray = true
+        next += literal(part)
+      }
+      for (const m of line.matchAll(tokens)) {
+        plain(line.slice(at, m.index))
+        at = m.index + m[0].length
+        const token = m[0]
+        const match = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[([A-Za-z0-9_]+)\])?$/.exec((m[1] ?? m[2]).trim())
+        if (!match) {
+          problem(`unsupported expression ${token.slice(0, 40)}`)
+          next += token
+          continue
+        }
+        let [, name, index] = match
+        name = name.toLowerCase()
+        // The legacy [name_0] spelling means [name][0].
+        const legacy = /^(.+)_([01])$/.exec(name)
+        if (!lookup.has(name) && legacy && !index) [, name, index] = legacy
+        const key = lookup.get(name)
+        if (!key) {
+          problem(`unknown placeholder ${token}`)
+          next += token
+          continue
+        }
+        const value = resolve(key, index, token)
+        if (typeof value === 'string') next += value
+        else {
+          problem(value.problem)
+          next += token
+        }
+      }
+      plain(line.slice(at))
+      if (errors.length === before && stray) problem('unmatched { or }')
       return next
     })
     .join('\n')
   return { output, errors }
+}
+
+/** Placeholders whose value is an X and Y pair. */
+export const pairs: readonly (keyof GcodeContext)[] = [
+  'first_layer_print_min',
+  'first_layer_print_max',
+  'first_layer_print_size',
+  'print_bed_min',
+  'print_bed_max',
+  'print_bed_size',
+]
+export const isExtruderIndex = (index: string) => extruderIndex.includes(index)
+
+/** Replaces placeholders. Returns every problem instead of writing anything unexpanded. */
+export function renderGcode(text: string, base: GcodeContext = sample) {
+  const context = derive(base)
+  return mapPlaceholders(text, (key, index, token) => {
+    const value = context[key]
+    if (Array.isArray(value)) {
+      if (index !== '0' && index !== '1') return { problem: `${token} needs [0] for X or [1] for Y` }
+      return format(value[+index])
+    }
+    if (index !== undefined && !extruderIndex.includes(index))
+      return { problem: `${token} has an unsupported index` }
+    if (value === undefined) return { problem: `${token} is not available for this plate` }
+    return format(value)
+  })
 }
 
 export function expandGcode(text: string, context: GcodeContext, label: string) {
