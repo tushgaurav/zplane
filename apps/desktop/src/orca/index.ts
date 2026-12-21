@@ -6,6 +6,8 @@ export function registerOrca() {
   const missing: OrcaStatus = { state: 'missing' }
   handle(orcaChannels.status, () => missing)
   handle(orcaChannels.choose, () => missing)
+  handle(orcaChannels.resolveBase, () => ({}))
+  handle(orcaChannels.choices, () => ({ process: [], filament: [] }))
   handle(orcaChannels.slice, () => fail('missing', 'Slicing with OrcaSlicer is not available yet.'))
   receive(orcaChannels.cancel, () => {})
   receive(orcaChannels.release, () => {})

@@ -4,6 +4,8 @@ import { orcaChannels, type OrcaApi, type OrcaProgress } from '@zplane/bridge'
 export const orcaApi: OrcaApi = {
   status: () => ipcRenderer.invoke(orcaChannels.status),
   choose: () => ipcRenderer.invoke(orcaChannels.choose),
+  resolveBase: (request) => ipcRenderer.invoke(orcaChannels.resolveBase, request),
+  choices: (machine) => ipcRenderer.invoke(orcaChannels.choices, machine),
   slice: (job) => ipcRenderer.invoke(orcaChannels.slice, job),
   cancel: (id) => ipcRenderer.send(orcaChannels.cancel, id),
   release: (id) => ipcRenderer.send(orcaChannels.release, id),
