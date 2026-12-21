@@ -35,6 +35,7 @@ import {
   type ExpertSettings,
 } from './engine/processSettings'
 import type { Settings } from './engine'
+import { unsupported } from './engine/engines'
 import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
 import type { OrcaLibrary } from './engine/orcaLibrary'
 import './process.css'
@@ -180,6 +181,8 @@ function ExpertDialog({ settings: s, update }: Props) {
   const noRetraction = s.retraction === 0 && 'Increase retraction in Advanced to use this.'
   // Settings that would not change the print in the current state say why instead of doing nothing.
   function reason(key: Field): string | false {
+    const ignored = unsupported(key)
+    if (ignored) return ignored
     if (
       vase &&
       [
