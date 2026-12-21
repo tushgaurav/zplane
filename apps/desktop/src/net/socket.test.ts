@@ -210,19 +210,64 @@ test('a message larger than the limit closes the socket', async (t) => {
 
 test('a page that goes away closes its sockets, even ones still opening', async (t) => {
   const server = await socketServer(t)
+  // A printer slow to answer the handshake keeps the second socket opening.
+  const slow = await startSocketServer({ answerAfter: 400 })
+  t.after(() => slow.close())
   const service = new NetService()
   const { api, release } = connectPage(service)
   const arriving = server.next()
   const live = open(api, server.url)
   await live.next('open')
   const remote = await arriving
-  // A port that accepts TCP and never answers the handshake keeps the second one opening.
+  const late = slow.next()
+  const opening = open(api, slow.url)
+  await until(() => slow.handshakes === 1)
+  assert.equal(service.count(1).sockets, 2)
+
+  release()
+  assert.equal(service.count(1).sockets, 0)
+  await remote.closed
+  // The page hears at once that the opening socket ended, without an open.
+  await opening.next('close', 200)
+  assert.deepEqual(
+    opening.events.map((e) => e.type),
+    ['close'],
+  )
+  assert.equal(service.count(1).strays, 1)
+  // When the printer answers, the socket is closed properly rather than left open.
+  await (
+    await late
+  ).closed
+  assert.equal(service.count(1).strays, 0)
+})
+
+test('a page closing a socket that is still opening ends it at once', async (t) => {
+  const slow = await startSocketServer({ answerAfter: 300 })
+  t.after(() => slow.close())
+  const service = new NetService()
+  const { api } = connectPage(service)
+  const late = slow.next()
+  const { socket, events, next } = open(api, slow.url)
+  await until(() => slow.handshakes === 1)
+  socket.close(1000, 'bye')
+  const closed = await next('close', 200)
+  assert.equal(closed.type === 'close' && closed.code, 1006)
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ['close'],
+  )
+  await (
+    await late
+  ).closed
+  assert.equal(service.count(1).strays, 0)
+})
+
+test('sockets still opening after their page let go of them are capped', async (t) => {
+  // A port that accepts TCP and never answers the handshake.
   const sockets: Socket[] = []
-  let gone = 0
   const silent = createServer((s) => {
     sockets.push(s)
     s.resume()
-    s.on('close', () => gone++)
   })
   silent.listen(0, '127.0.0.1')
   await new Promise((r) => silent.once('listening', r))
@@ -230,11 +275,24 @@ test('a page that goes away closes its sockets, even ones still opening', async 
     for (const s of sockets) s.destroy()
     silent.close()
   })
-  open(api, `ws://127.0.0.1:${(silent.address() as { port: number }).port}/`)
-  await until(() => sockets.length === 1)
-  assert.equal(service.count(1).sockets, 2)
-  release()
-  assert.equal(service.count(1).sockets, 0)
-  await remote.closed
-  await until(() => gone > 0 && gone === sockets.length)
+  const url = `ws://127.0.0.1:${(silent.address() as { port: number }).port}/`
+  const service = new NetService({ ...defaultLimits, strays: 1 })
+  const { api } = connectPage(service)
+
+  const first = open(api, url, { timeout: 200 })
+  const timedOut = await first.next('error')
+  assert.equal(timedOut.type === 'error' && timedOut.failure.code, 'timeout')
+  await first.next('close')
+  assert.equal(service.count(1).strays, 1)
+
+  const second = open(api, url)
+  const refused = await second.next('error')
+  assert.equal(refused.type === 'error' && refused.failure.code, 'blocked')
+  assert.match(refused.type === 'error' ? refused.failure.message : '', /still closing/)
+
+  // Once the attempt fails, the place is free again.
+  for (const s of sockets) s.destroy()
+  await until(() => service.count(1).strays === 0)
+  const third = open(api, url, { timeout: 200 })
+  await third.next('close')
 })

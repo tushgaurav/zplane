@@ -3,6 +3,14 @@ import { failure, probe } from './failure.ts'
 import type { SocketSpec } from './validate.ts'
 import type { Limits } from './wire.ts'
 
+export interface SocketHooks {
+  /** The page has had the socket's last event. */
+  ended(): void
+  /** A socket that ended while it was still opening has now opened or failed, so its
+   * connection is closed or closing. */
+  settled(): void
+}
+
 /** One WebSocket to a printer, made with the WebSocket in Electron's Node. It passes the
  * socket's events on in order and always ends with exactly one 'close'. */
 export class SocketLink {
@@ -11,6 +19,9 @@ export class SocketLink {
   /** The page or the main process closed it, so its end needs no explaining. */
   private stopping = false
   private ended = false
+  /** It ended for the page while still opening, and waits for the printer to answer. */
+  private abandoned = false
+  private settled = false
   /** A reason decided here before the socket closed, such as a timeout. */
   private reason?: NetFailure
   private timer?: ReturnType<typeof setTimeout>
@@ -19,7 +30,7 @@ export class SocketLink {
     private spec: SocketSpec,
     private emit: (event: SocketEvent) => void,
     private limits: Limits,
-    private onEnd: () => void,
+    private hooks: SocketHooks,
   ) {
     // Node has had a WebSocket since version 22, but the app must not crash on a build without one.
     const Socket = (globalThis as { WebSocket?: typeof WebSocket }).WebSocket
@@ -44,7 +55,11 @@ export class SocketLink {
     }, spec.timeout)
     ws.onopen = () => {
       clearTimeout(this.timer)
-      if (this.ended || this.stopping) return
+      if (this.ended) {
+        // Abandoned while opening: close it now that a close reaches the printer.
+        this.settle()
+        return ws.close()
+      }
       this.opened = true
       this.emit({ type: 'open', protocol: ws.protocol })
     }
@@ -60,12 +75,26 @@ export class SocketLink {
     }
     // A close event always follows an error, and that is where the failure is explained.
     ws.onerror = () => {}
-    ws.onclose = (event) => this.closed(event.code, event.reason, event.wasClean)
+    ws.onclose = (event) => {
+      this.settle()
+      this.closed(event.code, event.reason, event.wasClean)
+    }
+  }
+
+  /** True while the socket has ended for the page but its attempt to open is still going. */
+  get stray() {
+    return this.abandoned && !this.settled
+  }
+
+  private settle() {
+    if (!this.abandoned || this.settled) return
+    this.settled = true
+    this.hooks.settled()
   }
 
   send(data: string | Uint8Array<ArrayBuffer>) {
     const ws = this.ws
-    if (!ws || !this.opened || this.ended || this.stopping || ws.readyState !== WebSocket.OPEN) return
+    if (!ws || !this.opened || this.ended || this.stopping || ws.readyState !== ws.OPEN) return
     const size = typeof data === 'string' ? data.length : data.byteLength
     if (ws.bufferedAmount + size > this.limits.buffered) {
       this.reason = failure('too-large', 'More data is waiting to go to the printer than Zplane allows.')
@@ -85,6 +114,14 @@ export class SocketLink {
     clearTimeout(this.timer)
     const ws = this.ws
     if (!ws) return this.finish(this.reason)
+    if (ws.readyState === ws.CONNECTING) {
+      // Closing Node's WebSocket while it opens stops nothing: if the printer answers later,
+      // the connection stays open for good, with nobody reading it. So the page hears now
+      // that the socket ended, and the socket itself is closed once it opens (see onopen),
+      // or goes away when the attempt fails.
+      this.abandoned = true
+      return this.finish(this.reason)
+    }
     try {
       ws.close(code, reason)
     } catch {
@@ -125,6 +162,6 @@ export class SocketLink {
     clearTimeout(this.timer)
     if (why) this.emit({ type: 'error', failure: why })
     this.emit({ type: 'close', code, reason, wasClean })
-    this.onEnd()
+    this.hooks.ended()
   }
 }

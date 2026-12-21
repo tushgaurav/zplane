@@ -70,14 +70,21 @@ export interface ServerSocket {
   closed: Promise<number | undefined>
 }
 
-/** A WebSocket server that accepts every connection on "/" and records what it receives. */
-export async function startSocketServer() {
+/** A WebSocket server that accepts every connection on "/" and records what it receives.
+ * With `answerAfter`, it waits that many milliseconds before it answers a handshake. */
+export async function startSocketServer({ answerAfter = 0 } = {}) {
   const server = createServer((_req, res) => res.writeHead(404).end())
   const connections: ServerSocket[] = []
   const waiting: ((socket: ServerSocket) => void)[] = []
   const raw = new Set<Socket>()
+  let handshakes = 0
   server.on('upgrade', (req: IncomingMessage, socket: Socket) => {
     raw.add(socket)
+    handshakes++
+    if (answerAfter) setTimeout(() => socket.writable && answer(req, socket), answerAfter)
+    else answer(req, socket)
+  })
+  const answer = (req: IncomingMessage, socket: Socket) => {
     const key = req.headers['sec-websocket-key']
     if (req.url !== '/' || !key) return socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')
     const accept = createHash('sha1')
@@ -150,11 +157,15 @@ export async function startSocketServer() {
     socket.on('error', () => socket.destroy())
     connections.push(connection)
     waiting.shift()?.(connection)
-  })
+  }
   const port = await listen(server)
   return {
     url: `ws://127.0.0.1:${port}/`,
     connections,
+    /** Handshakes received, answered or not. */
+    get handshakes() {
+      return handshakes
+    },
     /** The next connection to arrive. Ask before opening it. */
     next: (): Promise<ServerSocket> => new Promise((resolve) => waiting.push(resolve)),
     async close() {

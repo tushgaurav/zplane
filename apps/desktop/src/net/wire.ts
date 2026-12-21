@@ -24,6 +24,10 @@ export interface Limits {
   requests: number
   /** Sockets one page may have open. */
   sockets: number
+  /** Sockets, across all pages, that ended while still opening and wait for the printer
+   * to answer before they can close. Each goes within minutes; the cap keeps a page that
+   * opens and drops sockets in a loop from piling them up. */
+  strays: number
   /** Largest reply body. Printer replies are short JSON or text. */
   response: number
   /** Largest request body. */
@@ -48,6 +52,7 @@ const MiB = 1 << 20
 export const defaultLimits: Limits = {
   requests: 64,
   sockets: 16,
+  strays: 128,
   response: 32 * MiB,
   upload: 4096 * MiB,
   chunk: 4 * MiB,

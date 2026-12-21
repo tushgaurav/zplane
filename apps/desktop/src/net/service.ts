@@ -34,6 +34,8 @@ const refuse = (message: string): Result<never, NetFailure> => ({
  * against real servers in plain Node. `registerNet` connects it to the page. */
 export class NetService {
   private pages = new Map<number, Owned>()
+  /** Sockets that ended for their page while still opening. See SocketLink.end. */
+  private strays = new Set<SocketLink>()
 
   constructor(private limits: Limits = defaultLimits) {}
 
@@ -92,10 +94,16 @@ export class NetService {
       emit({ type: 'close', code: 1006, reason: '', wasClean: false })
     }
     if (sockets.size >= this.limits.sockets) return refused('Too many printer connections are open.')
+    if (this.strays.size >= this.limits.strays)
+      return refused('Too many printer connections are still closing. Try again in a few minutes.')
     const spec = parseSocket(url, options, this.limits)
     if (!spec.ok) return refused(spec.error.message)
-    const link: SocketLink = new SocketLink(spec.value, emit, this.limits, () => {
-      if (sockets.get(key) === link) sockets.delete(key)
+    const link: SocketLink = new SocketLink(spec.value, emit, this.limits, {
+      ended: () => {
+        if (sockets.get(key) === link) sockets.delete(key)
+        if (link.stray) this.strays.add(link)
+      },
+      settled: () => this.strays.delete(link),
     })
     sockets.set(key, link)
   }
@@ -133,9 +141,14 @@ export class NetService {
     for (const link of owned.sockets.values()) link.close()
   }
 
-  /** Requests in flight and sockets open for a page. */
+  /** Requests in flight and sockets open for a page, and sockets still opening after
+   * their page let go of them. */
   count(page: number) {
     const owned = this.pages.get(page)
-    return { requests: owned?.requests.size ?? 0, sockets: owned?.sockets.size ?? 0 }
+    return {
+      requests: owned?.requests.size ?? 0,
+      sockets: owned?.sockets.size ?? 0,
+      strays: this.strays.size,
+    }
   }
 }
