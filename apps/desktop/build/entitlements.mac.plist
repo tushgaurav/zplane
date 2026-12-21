@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!-- V8 compiles JavaScript to machine code in the main process and in the page. The
+         hardened runtime refuses that without this. Zplane needs nothing else: it loads no
+         libraries signed by anyone else, and starting OrcaSlicer or reaching a printer on the
+         local network needs no entitlement outside the App Store sandbox. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+  </dict>
+</plist>

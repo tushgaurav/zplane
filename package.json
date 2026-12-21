@@ -17,7 +17,9 @@
     "format": "prettier --write .",
     "desktop": "npm run dev -w @zplane/desktop",
     "desktop:build": "npm run build -w @zplane/desktop",
-    "desktop:start": "npm run start -w @zplane/desktop"
+    "desktop:start": "npm run start -w @zplane/desktop",
+    "desktop:pack": "npm run pack -w @zplane/desktop",
+    "desktop:dist": "npm run dist -w @zplane/desktop"
   },
   "devDependencies": {
     "prettier": "^3.10.2"

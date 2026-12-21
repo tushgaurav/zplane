@@ -1,0 +1,170 @@
+# How the desktop app is packaged. Build with `npm run desktop:pack` (an app folder for this
+# computer) or `npm run desktop:dist` (installers), which run scripts/package.mjs. That script
+# builds the page and the main process first and chooses how to sign the macOS app.
+# Reference: https://www.electron.build/configuration
+appId: com.nodebench.zplane
+productName: Zplane
+copyright: Copyright © 2026 Tushar Gaurav
+
+directories:
+  output: release
+  buildResources: build
+
+# The app has no native modules to rebuild for Electron.
+npmRebuild: false
+
+# esbuild bundles the main process and the preload script with everything they import, so the
+# app needs these two files and nothing from node_modules. The source maps stay out of it.
+files:
+  - dist-electron/main.cjs
+  - dist-electron/preload.cjs
+  - package.json
+  - '!node_modules{,/**}'
+
+# The page, read by src/paths.ts from Resources/web. The offline service worker and the social
+# preview images exist for the website only.
+extraResources:
+  - from: ../web/dist
+    to: web
+    filter:
+      - '**/*'
+      - '!sw.js'
+      - '!og{,/**}'
+
+# Switches compiled into the Electron binary. They stop anyone from using the installed, signed
+# app to run their own code with its permissions (ELECTRON_RUN_AS_NODE, NODE_OPTIONS, --inspect)
+# and from changing the app's code inside app.asar. tests/packaged.e2e.mjs therefore attaches
+# over Chromium's remote debugging port instead of Playwright's Electron launcher.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+  grantFileProtocolExtraPrivileges: false
+  loadBrowserProcessSpecificV8Snapshot: false
+
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+# The release workflow uploads the installers itself. Without an update server there is
+# nothing for the app to check, so no update metadata is written either.
+publish: null
+
+mac:
+  category: public.app-category.graphics-design
+  icon: build/icon.icns
+  # Separate Apple silicon and Intel builds rather than one universal app: each download is half
+  # the size, and the website and a future updater can pick the right one by architecture.
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  darkModeSupport: true
+  # Needed for notarization. scripts/package.mjs turns it off when there is no Developer ID to
+  # sign with, because an ad hoc signed app with the hardened runtime does not start.
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  # Document types are written out here rather than with Electron Builder's fileAssociations,
+  # which can only name extensions and puts the app icon on every type it declares.
+  extraResources:
+    - from: build/document.icns
+      to: document.icns
+  extendInfo:
+    NSLocalNetworkUsageDescription: Zplane connects to 3D printers on your network to send prints and show their progress.
+    # The project file is Zplane's own type, so the rest of macOS knows its name and icon.
+    UTExportedTypeDeclarations:
+      - UTTypeIdentifier: com.nodebench.zplane.project
+        UTTypeDescription: Zplane Project
+        UTTypeConformsTo: [public.data, public.content]
+        UTTypeIconFile: document.icns
+        UTTypeTagSpecification:
+          public.filename-extension: [zplane]
+          public.mime-type: [application/x-zplane]
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Zplane Project
+        LSItemContentTypes: [com.nodebench.zplane.project]
+        CFBundleTypeIconFile: document.icns
+        CFBundleTypeRole: Editor
+        LSHandlerRank: Owner
+      # Models and G-code that Zplane opens without asking to be their default app. Without an
+      # icon of their own, macOS draws its usual document icon for them.
+      - CFBundleTypeName: STL Model
+        CFBundleTypeExtensions: [stl]
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+      - CFBundleTypeName: 3MF Model
+        CFBundleTypeExtensions: [3mf]
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+      - CFBundleTypeName: OBJ Model
+        CFBundleTypeExtensions: [obj]
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+      - CFBundleTypeName: G-code
+        CFBundleTypeExtensions: [gcode]
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+
+dmg:
+  # Compressed with LZFSE, which every macOS that Electron 45 supports can open.
+  format: ULFO
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # The project file belongs to Zplane, so the installer makes Zplane its default app.
+  # build/installer.nsh adds models and G-code to "Open with" without taking them over.
+  fileAssociations:
+    - ext: zplane
+      name: Zplane.Project
+      description: Zplane Project
+      icon: build/document.ico
+
+nsis:
+  # A per-user installer without questions or an administrator prompt, like most developer
+  # tools. One installer per architecture instead of one that carries both.
+  oneClick: true
+  perMachine: false
+  buildUniversalInstaller: false
+  deleteAppDataOnUninstall: false
+  shortcutName: Zplane
+  include: build/installer.nsh
+
+linux:
+  icon: build/icons
+  executableName: zplane
+  syncDesktopName: true
+  category: Graphics;3DGraphics;Engineering
+  synopsis: Prepare 3D prints and send them to your printer
+  description: Zplane arranges 3D models, slices them with OrcaSlicer and sends the result to network printers.
+  maintainer: Tushar Gaurav
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  # The project file gets a MIME type of its own. Models and G-code are only listed in the
+  # desktop entry, so Zplane shows up under "Open With" for types the system already knows.
+  fileAssociations:
+    - ext: zplane
+      name: Zplane Project
+      description: Zplane Project
+      mimeType: application/x-zplane
+  # Current freedesktop names first, then the names older systems still use.
+  mimeTypes:
+    - model/stl
+    - model/3mf
+    - model/obj
+    - text/x.gcode
+    - application/sla
+    - application/vnd.ms-3mfdocument
+    - text/x-gcode
+
+deb:
+  packageName: zplane
