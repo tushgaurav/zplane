@@ -1,5 +1,19 @@
+import type { NetApi, NetFailure, NetResponse, NetSocket, SocketEvent } from '@zplane/bridge'
+import { desktop } from '../desktop'
 import { urlHost } from './store'
 import { ConnectError, type Device } from './types'
+
+// Every request and socket a driver makes goes through this file. On the website that is
+// the browser's fetch, XHR and WebSocket, with the browser's rules about mixed content,
+// local network access and CORS. In the desktop app the main process makes the connection,
+// none of those rules apply, and a failure says what actually went wrong.
+
+/** The desktop app's connections. Undefined on the website. */
+const native = (): NetApi | undefined => desktop?.net
+
+/** True when the printer's reply can always be read. A browser can't read a reply that
+ * comes without CORS headers, which is how stock Creality firmware answers. */
+export const readsEveryReply = () => native() !== undefined
 
 /** Base URL of a device, such as "http://192.168.1.40:7125". */
 export function baseUrl(device: Device, port: number, scheme = 'http') {
@@ -133,6 +147,8 @@ export function localNetworkSupported() {
 /** fetch with a timeout, Local Network Access and failures turned into ConnectErrors. */
 export async function request(url: string, init: Init = {}) {
   const { timeout = 8000, ...rest } = init
+  const net = native()
+  if (net) return nativeFetch(net, url, { ...rest, timeout })
   const signal = withTimeout(rest.signal, timeout)
   let response: Response
   try {
@@ -185,6 +201,8 @@ export function uploadForm(
     timeout?: number
   } = {},
 ): Promise<string> {
+  const net = native()
+  if (net) return nativeUpload(net, url, form, options)
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', url)
@@ -200,16 +218,7 @@ export function uploadForm(
     xhr.onload = () => {
       done()
       if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText)
-      else {
-        const reason =
-          xhr.status === 401 || xhr.status === 403 ? 'refused' : xhr.status === 409 ? 'busy' : 'protocol'
-        reject(
-          new ConnectError(
-            reason,
-            `Upload failed: ${xhr.status} ${xhr.statusText} ${xhr.responseText.slice(0, 200)}`.trim(),
-          ),
-        )
-      }
+      else reject(uploadRefused(xhr.status, xhr.statusText, xhr.responseText))
     }
     xhr.onerror = () => {
       done()
@@ -225,4 +234,204 @@ export function uploadForm(
     }
     xhr.send(form)
   })
+}
+
+/** Says why an upload was refused, the same way on either transport. */
+function uploadRefused(status: number, statusText: string, text: string) {
+  const reason = status === 401 || status === 403 ? 'refused' : status === 409 ? 'busy' : 'protocol'
+  return new ConnectError(reason, `Upload failed: ${status} ${statusText} ${text.slice(0, 200)}`.trim())
+}
+
+// --- The desktop app ---
+
+const abortError = (signal: AbortSignal) =>
+  signal.reason instanceof Error ? signal.reason : new DOMException('Cancelled', 'AbortError')
+
+/** A failure from the desktop app's main process, as the drivers report it. */
+export function nativeError(failure: NetFailure, url: string): ConnectError {
+  const address = new URL(url)
+  const host = address.hostname.replace(/^\[|\]$/g, '')
+  const port =
+    Number(address.port) || (address.protocol === 'https:' || address.protocol === 'wss:' ? 443 : 80)
+  switch (failure.code) {
+    case 'timeout':
+      return new ConnectError('timeout', failure.message)
+    case 'refused':
+      return new ConnectError('port-closed', `${host} refused the connection on port ${port}.`)
+    case 'not-found':
+      return new ConnectError('not-found', `No device called ${host} was found on the network.`)
+    case 'no-route':
+      return new ConnectError('no-route', failure.message)
+    case 'unreachable':
+    case 'aborted':
+      return new ConnectError('unreachable', failure.message)
+    case 'protocol':
+    case 'too-large':
+    case 'blocked':
+      return new ConnectError('protocol', failure.message)
+  }
+}
+
+/** FormData as a multipart body, the way a browser encodes it. The files stay Blobs, so a
+ * large G-code file is never read into memory here. */
+export function formBody(form: FormData): { body: Blob; type: string } {
+  const random = crypto.getRandomValues(new Uint8Array(12))
+  const boundary = '----ZplaneFormBoundary' + [...random].map((b) => b.toString(16).padStart(2, '0')).join('')
+  // As the HTML standard says: line breaks in names and text values become CRLF, then
+  // names and file names escape quotes and line breaks.
+  const lines = (text: string) => text.replace(/\r\n|\r|\n/g, '\r\n')
+  const quote = (text: string) => text.replace(/\n/g, '%0A').replace(/\r/g, '%0D').replace(/"/g, '%22')
+  const parts: BlobPart[] = []
+  for (const [name, value] of form) {
+    const disposition = `--${boundary}\r\nContent-Disposition: form-data; name="${quote(lines(name))}"`
+    if (typeof value === 'string') parts.push(`${disposition}\r\n\r\n${lines(value)}\r\n`)
+    else
+      parts.push(
+        `${disposition}; filename="${quote(value.name)}"\r\nContent-Type: ${value.type || 'application/octet-stream'}\r\n\r\n`,
+        value,
+        '\r\n',
+      )
+  }
+  parts.push(`--${boundary}--\r\n`)
+  return { body: new Blob(parts), type: `multipart/form-data; boundary=${boundary}` }
+}
+
+/** A request body in a form the desktop app can send, with the type fetch would give it. */
+function nativeBody(body: BodyInit | null | undefined): {
+  body?: string | ArrayBuffer | Blob
+  type?: string
+} {
+  if (body === undefined || body === null) return {}
+  if (typeof body === 'string' || body instanceof Blob || body instanceof ArrayBuffer) return { body }
+  if (ArrayBuffer.isView(body)) return { body: new Blob([body as ArrayBufferView<ArrayBuffer>]) }
+  if (body instanceof FormData) return formBody(body)
+  if (body instanceof URLSearchParams)
+    return { body: body.toString(), type: 'application/x-www-form-urlencoded;charset=UTF-8' }
+  throw new TypeError('This kind of request body is not supported.')
+}
+
+function nativeResponse(value: NetResponse, method = 'GET') {
+  const { status, statusText, headers, body } = value
+  if (status < 200 || status > 599)
+    throw new ConnectError('protocol', `The printer answered with status ${status}.`)
+  const empty = method.toUpperCase() === 'HEAD' || status === 204 || status === 205 || status === 304
+  try {
+    return new Response(empty ? null : body, { status, statusText, headers })
+  } catch {
+    return new Response(empty ? null : body, { status })
+  }
+}
+
+type NativeInit = Omit<RequestInit, 'body'> & {
+  body?: BodyInit | null
+  timeout: number
+  onProgress?: (fraction: number) => void
+}
+
+/** A request made by the desktop app's main process, answered as a Response like fetch. */
+async function nativeFetch(net: NetApi, url: string, init: NativeInit): Promise<Response> {
+  const { signal, timeout, onProgress } = init
+  if (signal?.aborted) throw abortError(signal)
+  const { body, type } = nativeBody(init.body)
+  const headers = Object.fromEntries(new Headers(init.headers))
+  if (type && !headers['content-type']) headers['content-type'] = type
+  const id = crypto.randomUUID()
+  const abort = () => net.abort(id)
+  signal?.addEventListener('abort', abort)
+  try {
+    const result = await net.fetch(
+      { id, url, method: init.method, headers, body, timeout },
+      onProgress && { onProgress: ({ sent, total }) => onProgress(total ? sent / total : 1) },
+    )
+    if (signal?.aborted) throw abortError(signal)
+    if (!result.ok) throw nativeError(result.error, url)
+    return nativeResponse(result.value, init.method)
+  } finally {
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
+async function nativeUpload(
+  net: NetApi,
+  url: string,
+  form: FormData,
+  options: Parameters<typeof uploadForm>[2] = {},
+) {
+  const response = await nativeFetch(net, url, {
+    method: 'POST',
+    body: form,
+    headers: options.headers,
+    signal: options.signal,
+    timeout: options.timeout ?? 10 * 60_000,
+    onProgress: options.onProgress,
+  })
+  const text = await response.text()
+  if (response.ok) return text
+  throw uploadRefused(response.status, response.statusText, text)
+}
+
+/** What the drivers use of a WebSocket. The browser's WebSocket is one. */
+export interface PrinterSocket {
+  readonly readyState: number
+  onopen: ((event: Event) => void) | null
+  onmessage: ((event: MessageEvent) => void) | null
+  onclose: ((event: CloseEvent) => void) | null
+  send(data: string): void
+  close(): void
+}
+
+const socketFailures = new WeakMap<Event, ConnectError>()
+
+/** Why a socket closed without opening, when the transport could tell. The desktop app
+ * can. A browser says nothing, so a driver has to find out another way. */
+export const closeFailure = (event: Event) => socketFailures.get(event)
+
+/** Opens a WebSocket to a printer. Throws, as `new WebSocket` does, when the browser
+ * refuses the address outright. */
+export function openSocket(url: string): PrinterSocket {
+  const net = native()
+  return net ? new NativeSocket(net, url) : new WebSocket(url)
+}
+
+/** A WebSocket made by the desktop app's main process, with the browser's readyState values. */
+class NativeSocket implements PrinterSocket {
+  readyState = 0
+  onopen: ((event: Event) => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  private link: NetSocket
+  private failure?: ConnectError
+
+  constructor(
+    net: NetApi,
+    private url: string,
+  ) {
+    this.link = net.socket(url, (event) => this.receive(event))
+  }
+
+  private receive(event: SocketEvent) {
+    if (event.type === 'open') {
+      this.readyState = 1
+      this.onopen?.(new Event('open'))
+    } else if (event.type === 'message') this.onmessage?.(new MessageEvent('message', { data: event.data }))
+    else if (event.type === 'error') this.failure = nativeError(event.failure, this.url)
+    else {
+      this.readyState = 3
+      const { code, reason, wasClean } = event
+      const closed = new CloseEvent('close', { code, reason, wasClean })
+      if (this.failure) socketFailures.set(closed, this.failure)
+      this.onclose?.(closed)
+    }
+  }
+
+  send(data: string) {
+    if (this.readyState === 0) throw new DOMException('The connection is still opening.', 'InvalidStateError')
+    if (this.readyState === 1) this.link.send(data)
+  }
+
+  close() {
+    if (this.readyState >= 2) return
+    this.readyState = 2
+    this.link.close()
+  }
 }

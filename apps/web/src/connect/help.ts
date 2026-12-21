@@ -1,3 +1,4 @@
+import { desktop } from '../desktop'
 import { deviceKinds } from './index'
 import { chromium, plainSocketAllowed, securePage } from './net'
 import { urlHost } from './store'
@@ -6,9 +7,14 @@ import type { ConnectReason, Device } from './types'
 export type Help = { title: string; steps: string[] }
 
 const readme = 'https://github.com/tushgaurav/zplane#run-locally'
-const mac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+const mac = () =>
+  desktop
+    ? desktop.app.platform === 'darwin'
+    : typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const macStep =
   'On a Mac, also turn on your browser under System Settings → Privacy & Security → Local Network.'
+const sameNetwork = 'Check that the printer is on and connected to the same network as this computer.'
+const vpn = 'Turn off any VPN that sends local traffic elsewhere.'
 const localhostStep = `Or run Zplane on this computer at http://localhost, where every browser can reach the printer. See ${readme}.`
 
 // Every word of connection advice lives here so it can be rewritten in one place.
@@ -16,13 +22,23 @@ const localhostStep = `Or run Zplane on this computer at http://localhost, where
 // the browser is often what stands between the page and the printer. As of Chrome
 // 147, Chromium browsers allow it after a "local network" permission prompt, for IP
 // addresses and .local names. Firefox and Safari block it from HTTPS pages.
+//
+// The desktop app connects from its main process, where none of that applies, and it can
+// tell a refused port from an unknown name or a missing route. Its advice is about the
+// printer and the network, and on a Mac about the system's Local Network permission.
 export function helpFor(reason: ConnectReason | undefined, device: Device): Help {
   const port = device.port ?? deviceKinds[device.kind].port
   const address = `${urlHost(device.host)}:${port}`
   const origin = globalThis.location?.origin ?? 'https://zplane.nodebench.com'
   const klipper = device.kind === 'moonraker'
-  const chrome = chromium()
+  // In the desktop app no browser stands in the way, whatever engine draws the page.
+  const browser = !desktop
+  const chrome = browser ? chromium() : 0
   const secure = securePage()
+  const macApp = !browser && mac()
+  const portStep = klipper
+    ? 'Moonraker listens on port 7125. On a rooted K1, Fluidd and Mainsail on ports 4408 and 4409 forward to it too.'
+    : 'The K1 shows its IP address on the touchscreen in its network settings.'
   switch (reason) {
     case 'mixed-content': {
       const steps: string[] = []
@@ -72,15 +88,13 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
       return {
         title: `Nothing answered at ${address}`,
         steps: [
-          'Check that the printer is on and connected to the same network as this computer.',
-          klipper
-            ? 'Moonraker listens on port 7125. On a rooted K1, Fluidd and Mainsail on ports 4408 and 4409 forward to it too.'
-            : 'The K1 shows its IP address on the touchscreen in its network settings.',
+          sameNetwork,
+          portStep,
           ...(secure && chrome
             ? ['If the browser asked to access devices on your local network, choose Allow.']
             : []),
           ...(mac() && chrome ? [macStep] : []),
-          'Turn off any VPN that sends local traffic elsewhere.',
+          vpn,
         ],
       }
     case 'timeout':
@@ -91,8 +105,53 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
             ? ['If the browser is asking to access devices on your local network, answer it.']
             : []),
           `Check that the printer is on and that ${address} is its address.`,
+          ...(macApp
+            ? ['If your Mac asked whether Zplane may find devices on your local network, choose Allow.']
+            : []),
           'A weak Wi-Fi signal can slow the printer down. Try again in a moment.',
         ],
+      }
+    case 'no-route':
+      return {
+        title: `Can’t reach ${urlHost(device.host)}`,
+        steps: macApp
+          ? [
+              'Allow Zplane to reach devices on your network: open System Settings → Privacy & Security → Local Network, turn on Zplane, then try again.',
+              sameNetwork,
+              vpn,
+            ]
+          : [
+              sameNetwork,
+              `Check that ${urlHost(device.host)} is the printer’s address.` +
+                (klipper ? '' : ' The K1 shows it on the touchscreen in its network settings.'),
+              vpn,
+            ],
+      }
+    case 'not-found':
+      return {
+        title: `Couldn’t find ${device.host}`,
+        steps: [
+          'Check the spelling of the printer’s address.',
+          klipper
+            ? 'Enter the printer’s IP address instead, such as 192.168.1.40, under Edit Printer.'
+            : 'Enter the IP address shown on the K1’s touchscreen instead, under Edit Printer.',
+          'Names ending in .local only work when the printer and this computer are on the same network.',
+        ],
+      }
+    case 'port-closed':
+      return {
+        title: 'The printer refused the connection',
+        steps: klipper
+          ? [
+              'Check that Moonraker is running. Restarting the printer starts it again.',
+              portStep,
+              'A K1 on stock Creality firmware has no Moonraker. Add it as a Creality K1 Series printer instead.',
+            ]
+          : [
+              'The printer may still be starting. Wait a minute, then try again.',
+              'Leave the port out of the address unless you changed it on the printer.',
+              'If the printer is rooted and runs Moonraker, add it as a Klipper (Moonraker) printer instead.',
+            ],
       }
     case 'protocol':
       return {
@@ -120,10 +179,7 @@ export function helpFor(reason: ConnectReason | undefined, device: Device): Help
     default:
       return {
         title: `Couldn’t reach ${device.name}`,
-        steps: [
-          'Check that the printer is on and connected to the same network as this computer.',
-          `Check that ${address} is the right address.`,
-        ],
+        steps: [sameNetwork, `Check that ${address} is the right address.`],
       }
   }
 }

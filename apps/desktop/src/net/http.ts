@@ -36,7 +36,10 @@ export class HttpCall {
     private limits: Limits,
   ) {
     this.done = new Promise((resolve) => (this.resolve = resolve))
-    this.deadline = setTimeout(() => this.fail(failure('timeout', 'Nothing answered in time.')), spec.timeout)
+    this.deadline = setTimeout(
+      () => this.fail(failure('timeout', 'The printer did not answer in time.')),
+      spec.timeout,
+    )
     this.start(false)
   }
 
@@ -119,7 +122,7 @@ export class HttpCall {
     const limit = this.limits.response
     const tooLarge = () => {
       response.destroy()
-      this.fail(failure('too-large', 'The reply was larger than Zplane accepts.'))
+      this.fail(failure('too-large', 'The printer’s reply was larger than Zplane accepts.'))
     }
     if (Number(response.headers['content-length']) > limit) return tooLarge()
     const chunks: Buffer[] = []
@@ -132,7 +135,9 @@ export class HttpCall {
     response.on('error', () => {})
     response.on('close', () => {
       if (!response.complete)
-        return this.fail(failure('unreachable', 'The connection dropped before the reply was complete.'))
+        return this.fail(
+          failure('unreachable', 'The connection to the printer dropped before its reply was complete.'),
+        )
       const body = new Uint8Array(size)
       let at = 0
       for (const chunk of chunks) {

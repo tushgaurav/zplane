@@ -39,7 +39,7 @@ export class SocketLink {
     this.ws = ws
     ws.binaryType = 'arraybuffer'
     this.timer = setTimeout(() => {
-      this.reason = failure('timeout', 'Nothing answered in time.')
+      this.reason = failure('timeout', 'The printer did not answer in time.')
       this.end()
     }, spec.timeout)
     ws.onopen = () => {
@@ -101,7 +101,7 @@ export class SocketLink {
     if (this.reason || this.stopping) return this.finish(this.reason, code, reason, wasClean)
     if (this.opened)
       return this.finish(
-        wasClean ? undefined : failure('unreachable', 'The connection dropped.'),
+        wasClean ? undefined : failure('unreachable', 'The connection to the printer dropped.'),
         code,
         reason,
         wasClean,

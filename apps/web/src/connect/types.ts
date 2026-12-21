@@ -83,6 +83,14 @@ export type ConnectReason =
   /** Nothing answered at that address and port. */
   | 'unreachable'
   | 'timeout'
+  // The desktop app can tell why a connection failed, where a browser can't:
+  /** The address answered, but nothing accepts connections on the port. */
+  | 'port-closed'
+  /** The host name is not known on the network. */
+  | 'not-found'
+  /** This computer has no route to the address, which on a Mac is also what happens while
+   * Zplane isn't allowed on the local network. */
+  | 'no-route'
   /** The printer answered with something this driver doesn't understand. */
   | 'protocol'
   /** The printer refused a request, for example a missing API key. */
