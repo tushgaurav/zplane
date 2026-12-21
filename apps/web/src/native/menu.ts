@@ -63,6 +63,7 @@ const dialogs: Partial<Record<Command, string>> = {
   'add-shape': 'Add Shape',
   'add-text': 'Add 3D Text',
   guide: 'Workspace Guide',
+  orca: 'OrcaSlicer',
 }
 const plateActions: Partial<Record<Command, string>> = {
   'add-plate': 'Add Plate',
@@ -85,7 +86,7 @@ export function menuState(f: MenuFacts): MenuState {
   const prepare = plate && !f.preview
   const object = prepare && f.part
   on(free, 'new-project', 'open', 'import', 'open-gcode', 'project-library', 'sample-library', 'calibration')
-  on(free, 'save', 'save-as', 'rename-project', 'prepare', 'device', 'themes', 'guide')
+  on(free, 'save', 'save-as', 'rename-project', 'prepare', 'device', 'themes', 'guide', 'orca')
   on(free && f.part, 'export-stl', 'export-3mf')
   on(plate && f.preview && !f.external, 'export')
   on(free && f.ready && (f.part || f.external), 'preview')

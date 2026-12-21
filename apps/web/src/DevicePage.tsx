@@ -46,6 +46,7 @@ import { printerFor, printers } from './printers'
 import { PrinterArt } from './PrinterArt'
 import { duration, fmt, partId } from './project'
 import './device.css'
+import { fromHere } from './place'
 
 /** The active plate's G-code, ready to send. */
 export type PlateJob = {
@@ -376,7 +377,7 @@ export function DevicePage({
             setRemoving(undefined)
           }}
         >
-          Remove <strong>{removing.name}</strong> from this browser? Files on the printer stay where they are.
+          Remove <strong>{removing.name}</strong> {fromHere}? Files on the printer stay where they are.
         </Confirm>
       )}
     </>

@@ -137,6 +137,8 @@ import { thumbnailSetting } from './io/thumbnailExport'
 import { DevicePage, type DeviceFocus, type PlateJob } from './DevicePage'
 import { SendToPrinter } from './SendToPrinter'
 import { desktop } from './desktop'
+import { isOrcaMissing, useOrca } from './engine/orca/status'
+import { OrcaSetup } from './OrcaSetup'
 import { pathOf, pickFiles, saveFile, type OpenKind } from './native/files'
 import { useDocument } from './native/document'
 import { useNativeMenu } from './native/menu'
@@ -242,7 +244,21 @@ function App() {
     setDialog('')
     setPopup('')
   }
-  const fail = (e: unknown) => setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
+  const fail = (e: unknown) => {
+    // A message cannot fix a missing OrcaSlicer. The setup dialog can.
+    if (isOrcaMissing(e)) return modal('OrcaSlicer')
+    setToast(e instanceof Error ? e.message : 'Could not complete this operation.')
+  }
+  // The desktop app slices with the OrcaSlicer on this computer. Undefined while it is being looked for.
+  const orca = useOrca(desktop?.orca)
+  const needsOrca = !!orca.status && !orca.ready
+  useEffect(() => {
+    if (!needsOrca) return
+    // Installing OrcaSlicer happens in another window. Look again when the user comes back.
+    const look = () => void orca.check()?.catch(() => {})
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [needsOrca])
   const openDevice = (focus: DeviceFocus = {}) => {
     setDevicePage(focus)
     setPopup('')
@@ -602,6 +618,7 @@ function App() {
       setPreview(true)
       return
     }
+    if (needsOrca) return modal('OrcaSlicer')
     const abort = new AbortController()
     job.current = abort
     setWorking('Slicing plate')
@@ -636,6 +653,7 @@ function App() {
       setToast(`Fit the objects on ${plateName(blocked, blocked.i)} to the bed before slicing.`)
       return
     }
+    if (needsOrca && todo.length) return modal('OrcaSlicer')
     const abort = new AbortController()
     job.current = abort
     // The progress card sits under a modal dialog, so step out of it while slicing.
@@ -1524,13 +1542,22 @@ function App() {
                 paths={paths}
                 setPaths={setPaths}
                 imported={!!external}
-                thumbnails={external || !show.gcode ? undefined : thumbnailSetting({ project: p })}
+                thumbnails={
+                  external || !show.gcode ? undefined : thumbnailSetting({ project: p }, result?.thumbnails)
+                }
                 setThumbnails={(thumbnails) => change({ thumbnails })}
                 gramsPerMm={show.grams > 0 && show.meters > 0 ? show.grams / (show.meters * 1000) : 0}
               />
             )}
           </div>
           <div className="slice-action">
+            {needsOrca && !show && !external && (
+              <button className="orca-needed" onClick={() => modal('OrcaSlicer')}>
+                <TriangleAlert />
+                {orca.status?.state === 'unusable' ? 'OrcaSlicer Cannot Be Used' : 'OrcaSlicer Not Found'}
+                <span>Set Up</span>
+              </button>
+            )}
             <button
               className="primary slice"
               disabled={(!part && !external) || !!working || gpuError || !loaded}
@@ -1561,6 +1588,7 @@ function App() {
           />
         )}
       </main>
+      {dialog === 'OrcaSlicer' && <OrcaSetup close={close} />}
       {dialog === 'Calibration' && (
         <Calibration
           project={p}
@@ -1748,8 +1776,9 @@ function App() {
             </Row>
           ))}
           <p>
-            Files and slices stay on this device. The last project is saved in this browser. Save a .zplane
-            file for a portable backup.
+            {desktop
+              ? 'Files and slices stay on this computer. The last project reopens when you start Zplane. Save a .zplane file to keep a copy.'
+              : 'Files and slices stay on this device. The last project is saved in this browser. Save a .zplane file for a portable backup.'}
           </p>
           {import.meta.env.PROD && (
             <p>

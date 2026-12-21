@@ -40,6 +40,7 @@ import { unsupported } from './engine/engines'
 import type { OrcaImport, OrcaSource } from './engine/orcaProcess'
 import type { OrcaLibrary } from './engine/orcaLibrary'
 import './process.css'
+import { fromHere, storageHelp } from './place'
 
 type Props = { settings: Settings; update: (s: Settings) => void }
 
@@ -440,7 +441,7 @@ function PresetLibrary({ settings: s, update }: Props) {
       if (match) setActive(match.name)
       else setMode('new')
     } catch {
-      setError('Saved presets are unavailable. Check browser storage access.')
+      setError(`Saved presets are unavailable. ${storageHelp}`)
     }
   }, [s])
 
@@ -528,7 +529,7 @@ function PresetLibrary({ settings: s, update }: Props) {
     } catch (e) {
       setError(
         e instanceof DOMException
-          ? 'Unable to save presets. Check browser storage access.'
+          ? `Unable to save presets. ${storageHelp}`
           : e instanceof Error
             ? e.message
             : 'Could not save preset.',
@@ -672,7 +673,7 @@ function PresetLibrary({ settings: s, update }: Props) {
           {mode === 'delete' || mode === 'replace' ? (
             <p>
               {mode === 'delete' ? 'Delete' : 'Replace'} <strong>{selected?.name}</strong>
-              {mode === 'replace' ? ' with your current print settings?' : ' from this browser?'}
+              {mode === 'replace' ? ' with your current print settings?' : ` ${fromHere}?`}
             </p>
           ) : (
             <label>

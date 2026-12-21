@@ -3,6 +3,7 @@ import { FileCode2 } from 'lucide-react'
 import { sameMachine } from './engine/machine'
 import { loadPrinters, type SavedPrinter } from './engine/printerLibrary'
 import type { Settings } from './engine/types'
+import { here } from './place'
 
 export const usesCustomGcode = (s: Settings) => s.machine?.start !== undefined || s.machine?.end !== undefined
 
@@ -24,8 +25,8 @@ export function MachineExportNote({ settings: s }: { settings: Settings }) {
   if (!custom)
     return saved && usesCustomGcode({ ...s, machine: saved.machine }) ? (
       <p className="caution">
-        This project uses the default start and end G-code, not the G-code saved for this printer in this
-        browser. Choose it in Printer to use it.
+        This project uses the default start and end G-code, not the G-code saved for this printer {here}.
+        Choose it in Printer to use it.
       </p>
     ) : null
   const parts = [s.machine?.start !== undefined && 'start', s.machine?.end !== undefined && 'end'].filter(
@@ -36,8 +37,8 @@ export function MachineExportNote({ settings: s }: { settings: Settings }) {
       <p>
         This file uses custom {parts.join(' and ')} G-code{' '}
         {fromBrowser
-          ? 'from the printer saved in this browser'
-          : 'from this project’s printer, which is not saved in this browser'}
+          ? `from the printer saved ${here}`
+          : `from this project’s printer, which is not saved ${here}`}
         .{s.machine?.start !== undefined && ' Zplane adds G90, M83 and G92 E0 after the start block.'} Check
         homing, heating and any purge line before printing.
       </p>

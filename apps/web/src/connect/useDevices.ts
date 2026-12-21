@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { connect } from './index'
 import { deviceStorageKey, loadDevices, storeDevices } from './store'
 import type { ConnectReason, Device, DeviceClient, DeviceStatus } from './types'
+import { storageHelp } from '../place'
 
 // Same-tab copies of the list hear about a save through this, since `storage`
 // events only reach other tabs.
@@ -14,7 +15,7 @@ function read(): { devices: Device[]; raw: string | null; error?: string } {
     return {
       devices: [],
       raw: null,
-      error: 'Network printers are unavailable. Check browser storage access.',
+      error: `Network printers are unavailable. ${storageHelp}`,
     }
   }
 }

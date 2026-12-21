@@ -1,6 +1,7 @@
 import type { Settings } from './types'
 import { validate } from './validate'
 import { automatic, expertDefaults } from './processSettings'
+import { here } from '../place'
 
 // Process files cannot change the machine, filament, heater settings or startup routine.
 const required = ['layerHeight', 'walls', 'infill', 'pattern', 'supports', 'brim', 'speed'] as const
@@ -106,8 +107,7 @@ export function matchesProcess(s: Settings, preset: ProcessPreset) {
 }
 
 export function parseLibrary(value: unknown): ProcessPreset[] {
-  if (!Array.isArray(value) || value.length > limit)
-    throw new Error(`Save up to ${limit} presets in this browser.`)
+  if (!Array.isArray(value) || value.length > limit) throw new Error(`Save up to ${limit} presets ${here}.`)
   const parsed = value.map(parsePreset)
   if (new Set(parsed.map((p) => p.name.toLowerCase())).size !== parsed.length)
     throw new Error('A preset with that name already exists.')

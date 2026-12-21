@@ -18,6 +18,8 @@ import { parseSavedPrinter, type SavedPrinter } from './engine/printerLibrary'
 import type { MachineDefinition } from './engine/types'
 import type { Printer } from './printers'
 import type { XYZ } from './project'
+import { desktop } from './desktop'
+import { here } from './place'
 
 export type Draft = MachineDefinition & {
   /** Name of the saved entry this edit replaces. */
@@ -272,8 +274,8 @@ export function MachineEditor({
       {block('end', 'End G-code', end)}
       <p>
         Zplane writes G90, M83 and G92 E0 after custom start G-code, so the print always uses absolute
-        positions and relative extrusion. G-code is only written to the exported file. Nothing is run in the
-        browser.
+        positions and relative extrusion. G-code is only written to the exported file. Nothing is run{' '}
+        {desktop ? 'by the app' : 'in the browser'}.
       </p>
       <details className="placeholders">
         <summary>Placeholder Reference</summary>
@@ -297,7 +299,7 @@ export function MachineEditor({
       </details>
       {d.project && (
         <p className="caution">
-          Saving stores this printer in this browser and replaces any saved printer with the same name.
+          Saving stores this printer {here} and replaces any saved printer with the same name.
         </p>
       )}
       {(problem || error) && (

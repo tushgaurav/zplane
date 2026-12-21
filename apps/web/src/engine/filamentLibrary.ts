@@ -10,6 +10,7 @@ import {
   type FilamentNumber,
 } from './materials'
 import type { FilamentSettings, Settings } from './types'
+import { here } from '../place'
 
 /** A filament saved in this browser or exported as JSON. Temperatures, fan and price are the values the
  * filament dialog writes into the project, so applying it never changes the printer or the process. */
@@ -82,8 +83,7 @@ export function parseSavedFilament(value: unknown): SavedFilament {
 }
 
 export function parseFilamentLibrary(value: unknown): SavedFilament[] {
-  if (!Array.isArray(value) || value.length > limit)
-    throw new Error(`Save up to ${limit} filaments in this browser.`)
+  if (!Array.isArray(value) || value.length > limit) throw new Error(`Save up to ${limit} filaments ${here}.`)
   const parsed = value.map(parseSavedFilament)
   if (new Set(parsed.map((p) => p.filament.name.toLowerCase())).size !== parsed.length)
     throw new Error('A filament with that name already exists.')

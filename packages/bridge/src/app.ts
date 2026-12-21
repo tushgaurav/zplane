@@ -74,6 +74,7 @@ export const commands = [
   'slice',
   'slice-all',
   'calibration',
+  'orca',
   'guide',
 ] as const
 

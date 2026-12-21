@@ -1,4 +1,4 @@
-import { useId, useState, useRef, useEffect, type ReactNode } from 'react'
+import { useId, useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react'
 import { Check, ChevronDown, Minus, Plus, X, type LucideIcon } from 'lucide-react'
 export function IconButton({
   label,
@@ -189,8 +189,12 @@ export function Dialog({
   wide?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  // The body is added once the dialog is open. A closed dialog's fields cannot take focus, so
+  // an autoFocus inside it would be lost and the Close button would keep the focus.
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => {
     ref.current?.showModal()
+    setOpen(true)
   }, [])
   return (
     <dialog
@@ -210,7 +214,7 @@ export function Dialog({
           <h2>{title}</h2>
           <IconButton icon={X} label="Close" onClick={close} />
         </header>
-        {children}
+        {open && children}
       </div>
     </dialog>
   )

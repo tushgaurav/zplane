@@ -1,6 +1,7 @@
 import { printerFor } from '../printers'
 import { cleanMachine, plainObject, printerName, validateMachine } from './machine'
 import type { MachineSettings, Settings } from './types'
+import { here } from '../place'
 
 /** A user printer, or start/end G-code overrides for a built-in one, saved in this browser. */
 export interface SavedPrinter {
@@ -47,8 +48,7 @@ export function parseSavedPrinter(value: unknown): SavedPrinter {
 }
 
 export function parsePrinterLibrary(value: unknown): SavedPrinter[] {
-  if (!Array.isArray(value) || value.length > limit)
-    throw new Error(`Save up to ${limit} printers in this browser.`)
+  if (!Array.isArray(value) || value.length > limit) throw new Error(`Save up to ${limit} printers ${here}.`)
   const parsed = value.map(parseSavedPrinter)
   if (new Set(parsed.map((p) => p.name.toLowerCase())).size !== parsed.length)
     throw new Error('A printer with that name already exists.')

@@ -141,6 +141,8 @@ function build() {
             submenu: [
               { label: `About ${app.name}`, click: about },
               separator,
+              item('orca', 'OrcaSlicer…'),
+              separator,
               { role: 'services' },
               separator,
               { role: 'hide' },
@@ -295,7 +297,7 @@ function build() {
         separator,
         { label: 'Zplane Website', click: () => void openExternal(website) },
         { label: 'GitHub Repository', click: () => void openExternal(repository) },
-        ...(mac ? [] : [separator, { label: 'About Zplane', click: about }]),
+        ...(mac ? [] : [separator, item('orca', 'OrcaSlicer…'), { label: 'About Zplane', click: about }]),
       ],
     },
   ]

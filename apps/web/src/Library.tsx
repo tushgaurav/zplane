@@ -7,6 +7,8 @@ import { saveProject } from './io'
 import { partId, type Project } from './project'
 import { countParts } from './plates'
 import './library.css'
+import { desktop } from './desktop'
+import { fromHere, here, toHere } from './place'
 
 type Action = { kind: 'save' } | { kind: 'delete' | 'replace'; entry: Entry }
 export function Library({
@@ -71,7 +73,7 @@ export function Library({
           },
           pack({ ...project, name: title }),
         )
-        setNotice('Saved “' + title + '” to this browser.')
+        setNotice('Saved “' + title + '” ' + toHere + '.')
         setQuery('')
       }
       setAction(undefined)
@@ -106,14 +108,14 @@ export function Library({
                   />
                 </label>
                 <p>
-                  Save a copy of this project, with every plate and its settings, in this browser. Future
-                  edits won’t change this copy.
+                  Save a copy of this project, with every plate and its settings, {here}. Future edits won’t
+                  change this copy.
                 </p>
               </>
             ) : (
               <p>
                 {action.kind === 'delete'
-                  ? 'Delete “' + action.entry.name + '” from this browser? This can’t be undone.'
+                  ? 'Delete “' + action.entry.name + '” ' + fromHere + '? This can’t be undone.'
                   : 'Replace “' +
                     action.entry.name +
                     '” with the current project? The previous copy will be lost.'}
@@ -231,7 +233,11 @@ export function Library({
               ))}
             </div>
             {items.length > 0 && (
-              <small>Stored in this browser. Download a copy before clearing site data.</small>
+              <small>
+                {desktop
+                  ? 'Stored on this computer.'
+                  : 'Stored in this browser. Download a copy before clearing site data.'}
+              </small>
             )}
           </>
         )}

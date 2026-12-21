@@ -18,6 +18,7 @@ import {
 import type { MachineSettings, Settings } from './engine/types'
 import type { XYZ } from './project'
 import './machine.css'
+import { fromHere, here, storageHelp } from './place'
 
 type Choice = {
   key: string
@@ -62,7 +63,7 @@ export function PrinterDialog({
       raw.current = loaded.raw
       setLibrary(loaded.printers)
     } catch {
-      setError('Saved printers are unavailable. Check browser storage access.')
+      setError(`Saved printers are unavailable. ${storageHelp}`)
     }
     // Read once when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -122,7 +123,7 @@ export function PrinterDialog({
     } catch (e) {
       setError(
         e instanceof DOMException
-          ? 'Unable to save printers. Check browser storage access.'
+          ? `Unable to save printers. ${storageHelp}`
           : String(e instanceof Error ? e.message : e),
       )
       return false
@@ -158,9 +159,7 @@ export function PrinterDialog({
       if (input.size > printerFileLimit) throw new Error('Choose a printer JSON file under 64 KB.')
       const entry = parseSavedPrinter(json)
       if (saved(entry.name))
-        throw new Error(
-          `${entry.name} already has saved settings in this browser. Delete them first to import.`,
-        )
+        throw new Error(`${entry.name} already has saved settings ${here}. Delete them first to import.`)
       if (write([entry, ...library])) {
         if (entry.bed) setKey('saved:' + entry.name)
         else {
@@ -292,8 +291,8 @@ export function PrinterDialog({
           </div>
         ) : (
           <p className="printer-empty">
-            Add a printer with its own build volume, nozzles and start G-code. It is saved in this browser and
-            inside project files.
+            Add a printer with its own build volume, nozzles and start G-code. It is saved {here} and inside
+            project files.
           </p>
         )}
       </section>
@@ -381,7 +380,7 @@ export function PrinterDialog({
       {differs && (
         <p className="caution">
           {custom ? 'This project uses different G-code from' : 'This project uses the default G-code, not'}{' '}
-          the G-code saved for this printer in this browser.{' '}
+          the G-code saved for this printer {here}.{' '}
           <button
             className="link"
             onClick={() => setPicked({ ...picked, [selected.name]: browserCopy.machine })}
@@ -409,7 +408,7 @@ export function PrinterDialog({
       )}
       {choice.source === 'project' && (
         <p className="caution">
-          This printer is stored in the project and is not saved in this browser.{' '}
+          This printer is stored in the project and is not saved {here}.{' '}
           <button
             className="link"
             onClick={() =>
@@ -433,7 +432,7 @@ export function PrinterDialog({
       {mode && 'remove' in mode ? (
         <div className="printer-confirm">
           <p>
-            Delete <strong>{mode.remove}</strong> from this browser? Projects that use it keep their own copy.
+            Delete <strong>{mode.remove}</strong> {fromHere}? Projects that use it keep their own copy.
           </p>
           <div className="process-footer">
             <button className="secondary" onClick={() => setMode(undefined)}>

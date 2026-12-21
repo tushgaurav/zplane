@@ -54,6 +54,7 @@ import {
 import { loadCatalog, searchCatalog, type Catalog, type CatalogEntry } from './engine/filamentCatalog'
 import type { FilamentSettings } from './engine/types'
 import './filament.css'
+import { fromHere, here, storageHelp } from './place'
 
 const generic = (name: string, maxBed: number, region: Region): SavedFilament => {
   const m = materials.find((x) => x.name === name)!
@@ -81,7 +82,7 @@ const message = (e: unknown) =>
   e instanceof SyntaxError
     ? 'This file contains invalid JSON.'
     : e instanceof DOMException
-      ? 'Unable to save filaments. Check browser storage access.'
+      ? `Unable to save filaments. ${storageHelp}`
       : String(e instanceof Error ? e.message : e)
 
 type Mode = 'browse' | { name: string; previous?: string } | { remove: string }
@@ -113,7 +114,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       raw.current = loaded.raw
       setLibrary(loaded.filaments)
     } catch {
-      setError('Saved filaments are unavailable. Check browser storage access.')
+      setError(`Saved filaments are unavailable. ${storageHelp}`)
     }
   }, [])
 
@@ -180,7 +181,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       if (input.size > filamentFileLimit) throw new Error('Choose a filament JSON file under 64 KB.')
       const entry = parseSavedFilament(JSON.parse(await input.text()))
       if (library.some((x) => x.filament.name.toLowerCase() === entry.filament.name.toLowerCase()))
-        throw new Error(`${entry.filament.name} is already saved in this browser. Delete it first to import.`)
+        throw new Error(`${entry.filament.name} is already saved ${here}. Delete it first to import.`)
       if (write([entry, ...library])) pick(entry)
     } catch (e) {
       setError(message(e))
@@ -195,7 +196,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       const catalog = await loadCatalog().catch(() => undefined)
       const { entry, notes } = readOrcaFilament(json, (name) => catalog?.settingsFor(name) ?? null)
       pick(local(entry), [
-        `Imported ${entry.filament.name} from OrcaSlicer. Save it to keep it in this browser.`,
+        `Imported ${entry.filament.name} from OrcaSlicer. Save it to keep it ${here}.`,
         ...(catalog
           ? []
           : ['The filament library is unavailable offline, so inherited values use defaults.']),
@@ -300,8 +301,8 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
           </div>
         ) : (
           <p className="printer-empty">
-            Save filaments you use here, or pick one from the OrcaSlicer library. They stay in this browser
-            and travel inside project files.
+            Save filaments you use here, or pick one from the OrcaSlicer library. They stay {here} and travel
+            inside project files.
           </p>
         )}
         <button className="link orca-import" onClick={() => orcaFile.current?.click()}>
@@ -336,7 +337,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
       {mode && 'remove' in mode ? (
         <div className="printer-confirm">
           <p>
-            Delete <strong>{mode.remove}</strong> from this browser? Projects that use it keep their own copy.
+            Delete <strong>{mode.remove}</strong> {fromHere}? Projects that use it keep their own copy.
           </p>
           <div className="process-footer">
             <button className="secondary" onClick={() => setMode(undefined)}>
@@ -398,7 +399,7 @@ export function FilamentDialog({ p, done }: { p: Project; done: (p: Partial<Proj
             <span>
               <strong>{f.name}</strong>
               <small>
-                {savedMatch ? 'Saved in this browser' : isGeneric(draft) ? 'Built in' : 'Not saved'}
+                {savedMatch ? `Saved ${here}` : isGeneric(draft) ? 'Built in' : 'Not saved'}
                 {f.vendor && ' · ' + f.vendor}
               </small>
             </span>
