@@ -1,0 +1,19 @@
+.orca-setup p {
+  line-height: 1.5;
+}
+.orca-setup .orca-path {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.orca-setup .orca-error {
+  color: var(--error);
+}
+.orca-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}

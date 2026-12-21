@@ -22,6 +22,14 @@ export function validate(s: Settings) {
   if (typeof s.material !== 'string' || !s.material.trim()) throw new Error('Choose a filament material.')
   validateMaterial(s)
   if (s.printer !== undefined && typeof s.printer !== 'string') throw new Error('Invalid printer name.')
+  if (
+    s.orcaProcess !== undefined &&
+    (typeof s.orcaProcess !== 'string' ||
+      !s.orcaProcess.trim() ||
+      s.orcaProcess.length > 200 ||
+      /[\x00-\x1F\x7F]/.test(s.orcaProcess))
+  )
+    throw new Error('Choose an OrcaSlicer process preset by its name.')
   validateMachine(s)
   const printer = printerOf(s)
   if (printer && (printer.output !== 'marlin' || printer.user) && !printer.nozzles.includes(s.nozzle))
