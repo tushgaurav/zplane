@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="#315cf6">
-  <title>Zplane — Plane</title>
-  <path d="M6 25 48 4 90 25V45L48 24 26 35Z"/>
-  <path d="M6 25 48 4 90 25V45L48 24 26 35Z" transform="rotate(180 48 48)"/>
-  <path d="M17 48 48 32.5 79 48 48 63.5Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" fill="#315cf6" viewBox="0 0 96 96"><title>Zplane — Plane</title><path d="M6 25 48 4 90 25V45L48 24 26 35Z"/><path d="M6 25 48 4 90 25V45L48 24 26 35Z" transform="rotate(180 48 48)"/><path d="M17 48 48 32.5 79 48 48 63.5Z"/></svg>

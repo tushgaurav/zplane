@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="#315cf6">
-  <title>Zplane — Bend</title>
-  <path d="M6 30V25Q6 8 23 8H65L37 30Z"/>
-  <path d="M6 30V25Q6 8 23 8H65L37 30Z" transform="rotate(180 48 48)"/>
-  <path d="M13 58 77 8C92 12 95 28.625 83 38L19 88C4 84 1 67.375 13 58Z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" fill="#315cf6" viewBox="0 0 96 96"><title>Zplane — Bend</title><path d="M6 30V25Q6 8 23 8H65L37 30Z"/><path d="M6 30V25Q6 8 23 8H65L37 30Z" transform="rotate(180 48 48)"/><path d="M13 58 77 8C92 12 95 28.625 83 38L19 88C4 84 1 67.375 13 58Z"/></svg>
