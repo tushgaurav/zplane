@@ -1,0 +1,6 @@
+{
+  "name": "Old Name",
+  "inherits": "0.20mm Normal @Acme One",
+  "from": "User",
+  "wall_loops": "6"
+}

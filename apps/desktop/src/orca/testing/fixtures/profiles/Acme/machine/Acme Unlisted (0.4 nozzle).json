@@ -1,0 +1,8 @@
+{
+  "type": "machine",
+  "name": "Acme Unlisted (0.4 nozzle)",
+  "inherits": "fdm_machine_common",
+  "from": "system",
+  "instantiation": "true",
+  "printer_model": "Acme Unlisted"
+}

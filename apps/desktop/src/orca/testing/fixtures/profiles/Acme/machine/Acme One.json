@@ -1,0 +1,7 @@
+{
+  "type": "machine_model",
+  "name": "Acme One",
+  "model_id": "acme-one",
+  "nozzle_diameter": "0.4",
+  "default_materials": "Acme PLA @Acme One;Generic PETG @System"
+}

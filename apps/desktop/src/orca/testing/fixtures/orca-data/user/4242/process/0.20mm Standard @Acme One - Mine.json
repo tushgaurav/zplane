@@ -1,0 +1,8 @@
+{
+  "name": "0.20mm Standard @Acme One - Mine",
+  "inherits": "0.20mm Standard @Acme One",
+  "from": "User",
+  "version": "2.3.2.90",
+  "print_settings_id": "0.20mm Standard @Acme One - Mine",
+  "ironing_type": "topmost"
+}

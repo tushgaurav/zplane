@@ -2,6 +2,8 @@
 
 A browser-based FDM slicer. Check, orient, cut and repair models, lay out one or many build plates, pick a printer and filament from OrcaSlicer's libraries, compare print settings, inspect the resulting paths, add pauses and filament changes, and export G-code or a 3MF model for Bambu Studio. It also opens G-code from other slicers for a layer-by-layer look. Models, settings and generated files stay in your browser. There is no backend, account or API key.
 
+Zplane also runs as a [desktop app](#desktop-app) for macOS, Windows and Linux. It is the same workspace in its own window, and it slices with the OrcaSlicer installed on the computer.
+
 ![The Zplane workspace with the Helix Vase sample](docs/workspace.png)
 
 ## Run locally
@@ -22,7 +24,28 @@ npm run preview
 
 A copy served from `localhost` can also reach network printers in Firefox and Safari, which block that from the hosted site. See [Network printers](#network-printers).
 
-Serve the contents of `dist/` at the origin root via HTTPS or localhost. Use the correct MIME types for JS and WASM. The production service worker caches application assets including the engine after the first successful online load. Close open tabs to activate a newer build. The development server skips this cache. The editor stores its last project in IndexedDB per origin. Download a project file before changing hosts, clearing site data or relying on private browsing.
+Serve the contents of `apps/web/dist/` at the origin root via HTTPS or localhost. Use the correct MIME types for JS and WASM. The production service worker caches application assets including the engine after the first successful online load. Close open tabs to activate a newer build. The development server skips this cache. The editor stores its last project in IndexedDB per origin. Download a project file before changing hosts, clearing site data or relying on private browsing.
+
+## Desktop app
+
+The desktop app is the website's workspace in an Electron window, with three differences that matter for printing.
+
+- **It slices with OrcaSlicer.** Zplane runs the OrcaSlicer installed on the computer from its command line, so the G-code is OrcaSlicer's own. The website's WASM engine is not used. Install [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/releases/latest) 2.0 or newer first; 2.5.3 is the version this was built and tested with. Zplane looks in the usual places, and **OrcaSlicer…** in the app menu (Help on Windows and Linux) shows what it found or lets you choose a copy. Zplane only reads OrcaSlicer's presets. It never changes OrcaSlicer's own settings folder.
+- **It builds on OrcaSlicer's profiles.** A slice starts from OrcaSlicer's profile for the printer, layer height and filament, including the vendor's start and end G-code and machine limits, and every value shown in Zplane is written on top. The printer dialog names the profile in use. **Saved Presets → Browse Process Library → OrcaSlicer on This Computer** lists the process presets of the installed OrcaSlicer for the current printer, your own first, and imports one with all of its values. Settings Zplane has no control for stay as the preset has them.
+- **Projects are files.** **Save** writes a `.zplane` file and **Save As** another one, the title bar shows the file and whether it has unsaved changes, **Open Recent** lists the last ten files, and `.zplane`, STL, OBJ, 3MF and G-code files open with Zplane from Finder or Explorer. Opening another project asks first when the current file lacks your latest changes. The working project is still stored after every change and comes back when the app starts.
+
+Network printers need no browser permissions or `cors_domains` entry: the app talks to them directly, so the [Browser access](#browser-access) section does not apply.
+
+Run it from the repository:
+
+```sh
+npm ci
+npm run desktop          # the app with hot reload, for development
+npm run desktop:pack     # an unpacked app in apps/desktop/release/
+npm run desktop:dist     # installers: dmg and zip, NSIS, AppImage and deb
+```
+
+Builds are not signed or notarized, so macOS and Windows warn on first launch, and there is no automatic update. Only the macOS build has been run. The Windows and Linux builds and the release workflow in `.github/workflows/desktop.yml` are untested.
 
 ## First slice
 
@@ -129,12 +152,12 @@ Temperatures above the selected printer's limits are lowered, with a note. The f
 
 The Cost figure after slicing is filament plus electricity. Hover it, or tap its info button, for the breakdown. Under **Cost** in Filament, pick a region to set the currency and default prices, and edit the price per kilogram, the electricity rate and the printer's power draw. New projects use the region you chose last.
 
-| Region | Electricity per kWh | PLA | PETG | ABS | ASA | TPU | PA | PC |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| India (INR) | 9 | 800 | 800 | 900 | 1,400 | 1,600 | 2,600 | 2,400 |
-| United States (USD) | 0.18 | 20 | 22 | 22 | 27 | 35 | 50 | 35 |
-| Europe (EUR) | 0.28 | 22 | 24 | 24 | 30 | 35 | 50 | 45 |
-| United Kingdom (GBP) | 0.26 | 18 | 20 | 20 | 25 | 30 | 42 | 38 |
+| Region               | Electricity per kWh | PLA | PETG | ABS | ASA   | TPU   | PA    | PC    |
+| -------------------- | ------------------- | --- | ---- | --- | ----- | ----- | ----- | ----- |
+| India (INR)          | 9                   | 800 | 800  | 900 | 1,400 | 1,600 | 2,600 | 2,400 |
+| United States (USD)  | 0.18                | 20  | 22   | 22  | 27    | 35    | 50    | 35    |
+| Europe (EUR)         | 0.28                | 22  | 24   | 24  | 30    | 35    | 50    | 45    |
+| United Kingdom (GBP) | 0.26                | 18  | 20   | 20  | 25    | 30    | 42    | 38    |
 
 India PLA, PETG and TPU are store-brand 1 kg spools on 3idea.in in December 2026. Its ABS, ASA, PA and PC prices are estimates. Electricity rates are from the EIA (United States, September 2026), Eurostat (EU average, first half of 2026) and the Ofgem price cap (United Kingdom, October to December 2026). Presets from the filament library carry OrcaSlicer's prices in US dollars, so outside the United States they take the region's price for their type.
 
@@ -314,29 +337,47 @@ Move coordinates are in millimeters from the front-left corner. Rotation uses de
 - The current engine targets a rectangular bed, a single extruder, 1.75 mm filament and a front-left XY origin. The Ender and CR-10 profiles use generic Marlin start and end commands. Custom printers accept other bed dimensions.
 - Network printing hasn't been tried on a physical printer yet. The K1 protocol was taken from the source of Creality Print, OrcaSlicer and Home Assistant integrations, and the drivers are tested against a simulated K1 and Moonraker (`npm run printer:fake`).
 - No physical printer has been used to validate these profiles, the library printers, the pause and filament change sequences or the calibration towers. Confirm dimensions, firmware behavior, homing, machine limits, temperatures, leveling requirements, prime routine and relative extrusion before using an export. The generic startup homes the machine and does not supply a machine-specific leveling routine.
+- The desktop app's output is OrcaSlicer's, and it has had the same amount of testing on hardware: none. One plate is sent to OrcaSlicer as a single part, so OrcaSlicer's per-object features such as excluding one object mid-print are not available, and G-code thumbnails are added by Zplane because OrcaSlicer's command line writes none.
 - Time, mass and cost are estimates. Heating, calibration, actual acceleration limits and filament density can affect real results. Preview colors represent path roles. Extrusions use the slicer’s path widths and the configured layer height. Their shape is approximate. Thin lines indicate travel without extrusion. Overlap checks use object bounds. Inspect the preview for intersections and unsupported regions.
 - STL and OBJ coordinates are interpreted as millimeters with Z up. 3MF uses declared units and transforms. Meshes within one file are merged. Textures, material assignments and proprietary slicer settings are omitted.
 - Current limits include 128 MiB per input model, 256 MiB per project file, 2 million plate triangles, 5,000 layers and 5 million preview moves. Large jobs can exhaust browser memory earlier, particularly on phones.
 
 ## Development
 
+The repository is an npm workspace. `apps/web` is the website, `apps/desktop` the Electron app around the same page, and `packages/bridge` the typed contract between the page and the app's main process.
+
 ```sh
-npm test
+npm test                               # unit tests of every workspace
 npx playwright install chromium
-npm run test:browser
+npm run test:browser                   # the website in a browser
+npm run test:e2e -w @zplane/desktop    # the built desktop app
 ```
 
-The browser test builds and serves the app on a temporary local port, waits for the offline cache, disconnects the browser from the network and exercises editing, recovery, STL and 3MF exports and imports, project files, slicing, comparison, preview, download, the model tools, presets, the project library, a third-party G-code file, build plates, expert settings, custom and library printers, shapes and Booleans, the filament and process libraries, layer actions, a calibration tower, network printers and phone-sized controls. To exercise an existing server, set `URL` when invoking `node tests/browser.mjs`. Network printers are tested against `scripts/fake-printer.mjs`, a simulated stock K1 and Moonraker on one machine. Run it with `npm run printer:fake` and add `127.0.0.1:8999` as a Creality K1 Series printer or `127.0.0.1:7125` as a Klipper (Moonraker) printer.
+The desktop test drives the built app through its menus, files, window, network printers and a real slice. The slicing part needs OrcaSlicer installed and is skipped without it. It runs OrcaSlicer only from the command line with a private data folder.
+
+The browser test builds and serves the app on a temporary local port, waits for the offline cache, disconnects the browser from the network and exercises editing, recovery, STL and 3MF exports and imports, project files, slicing, comparison, preview, download, the model tools, presets, the project library, a third-party G-code file, build plates, expert settings, custom and library printers, shapes and Booleans, the filament and process libraries, layer actions, a calibration tower, network printers and phone-sized controls. To exercise an existing server, set `URL` when invoking `node tests/browser.mjs` in `apps/web`. Network printers are tested against `apps/web/scripts/fake-printer.mjs`, a simulated stock K1 and Moonraker on one machine. Run it with `npm run printer:fake` and add `127.0.0.1:8999` as a Creality K1 Series printer or `127.0.0.1:7125` as a Klipper (Moonraker) printer.
+
+In `apps/web`:
 
 - `src/scene.ts` contains the Three.js viewport, model interaction and layer renderer.
 - `src/project.ts` provides the transform and placement calculations shared by the viewport and slicer.
 - `src/engine/` adapts the local WASM kernel and translates its output into toolpath data and Marlin or Klipper G-code. It also validates process presets and expert overrides, finishes spiral vases (`vase.ts`), reorders infill (`chain.ts`), writes layer actions and maps OrcaSlicer printer, filament and process presets.
+- `src/engine/orca/` is the desktop app's engine: it turns Zplane's settings into OrcaSlicer's settings files on top of the vendor's presets, sends the job to the main process and reads the G-code and statistics back.
 - `src/io/` handles mesh formats, project serialization, the project library in IndexedDB and the G-code reader.
 - `src/geometry/` contains print analysis, orientation ranking, mesh repair, shell splitting, the Manifold-based cut and Booleans, primitive shapes, 3D text and the calibration towers, each with unit tests.
 - `src/models/` contains six original procedural meshes and geometry tests.
 - `src/connect/` holds the network printer drivers for stock K1 firmware and Moonraker, the saved printer list and the connection help.
+- `src/native/` connects the page to the desktop app: the document and its file, the application menu, the window frame and native file dialogs. Every hook does nothing on the website.
 - `scripts/` generates the production cache and third-party notices, and holds the printer simulator.
+
+In `apps/desktop`:
+
+- `src/main.ts`, `window.ts` and `menu.ts` are the app, its one window and the application menu. The page is served from the `zplane://app/` scheme, sandboxed and context-isolated, and reaches the main process only through `src/preload.ts`.
+- `src/orca/` finds OrcaSlicer, reads its presets (`presets/`), runs slicing jobs in private folders and turns its exit codes and log into messages.
+- `src/net/` carries the page's printer requests and WebSockets through the main process.
+- `src/shell/` holds file opening and saving, Open Recent, which files the page may write, and window details.
+- `electron-builder.yml`, `build/` and `scripts/` package the app.
 
 ## Engine and distribution
 
-Zplane uses [three-slicer](https://github.com/kimgh06/Three_Slicer) 0.4.5, an OrcaSlicer-derived WASM kernel. It is a separate implementation with different behavior from desktop OrcaSlicer. Its package declares AGPL-3.0-or-later. Cut and Boolean use [Manifold](https://github.com/elalish/manifold) 3D under Apache-2.0. The printer, filament and process libraries are OrcaSlicer's profiles as packaged by three-slicer. The build copies dependency notices to `dist/notices.txt`. The app is hosted at [zplane.nodebench.com](https://zplane.nodebench.com) and its source is in this repository. No project-wide license has been selected yet. Review the AGPL terms before redistributing a build.
+Zplane uses [three-slicer](https://github.com/kimgh06/Three_Slicer) 0.4.5, an OrcaSlicer-derived WASM kernel. It is a separate implementation with different behavior from desktop OrcaSlicer. Its package declares AGPL-3.0-or-later. Cut and Boolean use [Manifold](https://github.com/elalish/manifold) 3D under Apache-2.0. The printer, filament and process libraries are OrcaSlicer's profiles as packaged by three-slicer. The build copies dependency notices to `dist/notices.txt`. The desktop app does not use this kernel for slicing: it runs the user's own OrcaSlicer as a separate program and bundles none of it. The app is hosted at [zplane.nodebench.com](https://zplane.nodebench.com) and its source is in this repository. No project-wide license has been selected yet. Review the AGPL terms before redistributing a build.

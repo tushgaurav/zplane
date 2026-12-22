@@ -1,0 +1,8 @@
+{
+  "type": "filament",
+  "name": "fdm_filament_common",
+  "instantiation": "false",
+  "filament_diameter": ["1.75"],
+  "nozzle_temperature": ["200"],
+  "filament_type": ["PLA"]
+}

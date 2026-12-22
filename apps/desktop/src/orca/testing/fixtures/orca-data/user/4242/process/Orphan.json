@@ -1,0 +1,6 @@
+{
+  "name": "Orphan",
+  "inherits": "0.20mm Standard @Printer Not Installed",
+  "from": "User",
+  "wall_loops": "9"
+}

@@ -1,2 +1,6 @@
 # Bundled third-party font data, kept byte for byte.
-src/geometry/fonts/
+apps/web/src/geometry/fonts/
+dist
+dist-electron
+release
+package-lock.json

@@ -1,0 +1,9 @@
+{
+  "type": "filament",
+  "name": "Generic PLA @Acme One",
+  "inherits": "Generic PLA @System",
+  "from": "system",
+  "instantiation": "true",
+  "alias": "Generic PLA",
+  "compatible_printers": ["Acme One (0.4 nozzle)"]
+}

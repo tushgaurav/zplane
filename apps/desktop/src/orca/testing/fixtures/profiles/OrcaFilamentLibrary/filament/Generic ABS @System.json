@@ -1,0 +1,11 @@
+{
+  "type": "filament",
+  "name": "Generic ABS @System",
+  "inherits": "fdm_filament_common",
+  "from": "system",
+  "filament_id": "OGFABS",
+  "instantiation": "true",
+  "filament_type": ["ABS"],
+  "nozzle_temperature": ["250"],
+  "compatible_printers": []
+}

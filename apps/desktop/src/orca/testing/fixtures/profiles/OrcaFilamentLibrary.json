@@ -1,0 +1,22 @@
+{
+  "name": "OrcaFilamentLibrary",
+  "version": "01.00.00.01",
+  "filament_list": [
+    {
+      "name": "fdm_filament_common",
+      "sub_path": "filament/fdm_filament_common.json"
+    },
+    {
+      "name": "Generic PLA @System",
+      "sub_path": "filament/Generic PLA @System.json"
+    },
+    {
+      "name": "Generic PETG @System",
+      "sub_path": "filament/Generic PETG @System.json"
+    },
+    {
+      "name": "Generic ABS @System",
+      "sub_path": "filament/Generic ABS @System.json"
+    }
+  ]
+}
